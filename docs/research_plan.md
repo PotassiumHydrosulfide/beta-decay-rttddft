@@ -309,7 +309,7 @@ M_A R̈_A = −∂E/∂R_A (Hellmann–Feynman + Pulay + B 관련 항)
 
 ## 8. 즉시 시작할 작업 (다음 세션)
 
-1. 환경은 **uv로 관리**한다(`pyproject.toml` + `uv.lock`, Python ≥ 3.14, PySCF 2.15.1; 2026-11-30 lock 완료). TiDES는 GitHub에서 추가한다(`uv add "tides @ git+https://github.com/jskretchmer/TIDES"`). 선행 코드가 필요하면 §9에 따라 이 폴더로 복사하거나 새로 작성한다.
+1. 환경은 **uv로 관리**한다(`pyproject.toml` + `uv.lock`, Python ≥ 3.14, PySCF 2.15.1; 2026-11-30 lock 완료). TiDES는 프로젝트 의존성에 넣지 않고 회귀 기준 전용으로 별도 환경에 pip로 설치한다(`pip install git+https://github.com/jskretchmer/TIDES`; 분석 샌드박스의 uv는 git URL에서 설치할 수 없음). 회귀 스크립트: `scripts/phase0/tides_regression.py`. 선행 코드가 필요하면 §9에 따라 이 폴더로 복사하거나 새로 작성한다.
 2. `rt/pair.py`: 임의 분자의 parent/daughter 쌍 생성(union 기저). HT에서 선행 `build_HT_mol`과 일치하는지 테스트.
 3. HT 고정핵 RT-TDHF/TDDFT: ΔE_sud 보존과 P₀ 대 FCI 57.6 % 비교.
 4. 2전자 FCI-Ehrenfest 프로토타입.

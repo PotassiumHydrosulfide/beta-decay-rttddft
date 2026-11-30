@@ -1,2 +1,4 @@
 .venv/
+.venv-gpu/
 __pycache__/
+*.chk

@@ -19,7 +19,8 @@ forge = ["pyscf-forge==1.1.1"]
 
 # Managed with uv. No dependency on the predecessor project (~/projects/beta-decay, read-only);
 # needed predecessor code is copied into src/betadecay_rt/legacy/ or rewritten here.
-# TiDES:  uv add "tides @ git+https://github.com/jskretchmer/TIDES"   (PyPI "tides" is a different package)
+# TiDES (regression reference only, not a dependency): pip install git+https://github.com/jskretchmer/TIDES
+# in a separate environment; the PyPI package named "tides" is unrelated.
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

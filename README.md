@@ -30,6 +30,15 @@ Managed with uv (`pyproject.toml` + `uv.lock`, Python ≥ 3.14, PySCF 2.15.1):
 
 `requirements.txt` is kept only as a plain list; `uv.lock` is authoritative.
 
+## Tests and Phase 0 checks
+
+    uv run pytest -q                                   # 11 regression tests, < 1 min
+    python scripts/phase0/tides_regression.py          # in an env with TiDES; refreshes tests/data/tides_reference.npz
+    uv run python scripts/phase0/dt_scan.py HTO        # time-step / Magnus tolerance scan (fixed nuclei)
+    uv run python scripts/phase0/ehrenfest_conservation.py HTO   # 20 fs energy conservation
+
+GPU experiment (host only): see `benchmarks/gpu/README.md`.
+
 ## Running ensembles locally
 
 Pin BLAS/OpenMP threads per process (unpinned concurrent runs were ~300x slower in testing):
