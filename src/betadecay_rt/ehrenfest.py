@@ -13,17 +13,19 @@ import numpy as np
 
 from .forces import energy_gradient
 from .pair import at_geometry
-from .propagate import density_ao, magnus2_step, refresh
+from .propagate import STEPPERS, density_ao, refresh
 
 
 class EhrenfestRun:
-    def __init__(self, ham, st, coords, vel, masses, dt, n_e=5, grid_response=False, tol=1e-7):
+    def __init__(self, ham, st, coords, vel, masses, dt, n_e=5, grid_response=False, tol=1e-7,
+                 method="magnus2"):
         self.ham, self.st = ham, st
         self.R = np.array(coords, dtype=float)          # Bohr (natm, 3)
         self.v = np.array(vel, dtype=float)
         self.M = np.asarray(masses, dtype=float)[:, None]
         self.dt, self.n_e, self.tol = dt, n_e, tol
         self.grid_response = grid_response
+        self.stepper = STEPPERS[method]
         self.nfock = 0
         self._set_R(self.R)
         F = refresh(ham, st)
@@ -45,13 +47,13 @@ class EhrenfestRun:
         self.v -= 0.5 * dT * self.grad / self.M
         self.R = self.R + 0.5 * dT * self.v
         self._set_R(self.R)
-        refresh(self.ham, self.st); self.nfock += 1
+        refresh(self.ham, self.st, keep_history=True); self.nfock += 1
         for _ in range(self.n_e):
-            _, n = magnus2_step(self.ham, self.st, self.dt, tol=self.tol)
+            _, n = self.stepper(self.ham, self.st, self.dt, tol=self.tol)
             self.nfock += n
         self.R = self.R + 0.5 * dT * self.v
         self._set_R(self.R)
-        F = refresh(self.ham, self.st); self.nfock += 1
+        F = refresh(self.ham, self.st, keep_history=True); self.nfock += 1
         self.grad = energy_gradient(self.ham, density_ao(self.ham, self.st), F, self.grid_response)
         self.v -= 0.5 * dT * self.grad / self.M
         self.t = self.st.t

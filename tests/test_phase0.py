@@ -105,3 +105,33 @@ def test_matches_tides_reference():
                             observe=lambda h, s, P: {"mu": dipole(h.mol, P)})
         np.testing.assert_allclose([r["E"] for r in rows], ref[f"fixed_{xc}_E"], atol=1e-9)
         np.testing.assert_allclose([r["mu"] for r in rows], ref[f"fixed_{xc}_mu"], atol=1e-8)
+
+
+def test_cfm4_is_fourth_order_and_beats_magnus2():
+    pair = build_pair(HT, 1, "6-31g", decay_basis="parent")
+    hp = Hamiltonian(pair.parent, xc="HF"); hp.mf.kernel()
+
+    def mu_end(method, dt, T=8.0):
+        hd = Hamiltonian(pair.daughter, xc="HF")
+        st = state_from_mos(hd, hp.mf.mo_coeff, hp.mf.mo_occ)
+        rows, _ = run_fixed(hd, st, dt, int(round(T / dt)), tol=1e-12, method=method,
+                            observe=lambda h, s, P: {"mu": dipole(h.mol, P)})
+        return rows[-1]["mu"]
+    ref = mu_end("cfm4", 0.0125)
+    e4 = [np.abs(mu_end("cfm4", dt) - ref).max() for dt in (0.4, 0.2)]
+    e2 = np.abs(mu_end("magnus2", 0.05) - ref).max()
+    assert 10.0 < e4[0] / e4[1] < 20.0                    # ~2^4
+    assert e4[1] < e2                                      # cfm4 at dt=0.2 beats magnus2 at dt=0.05
+
+
+def test_magnus2_is_time_symmetric_cfm4_drifts():
+    """Magnus-2 (implicit midpoint) conserves the HF energy to round-off; the extrapolation-based
+    CFM4 is not time symmetric and shows a secular drift (documented limitation, Phase 0)."""
+    pair, _, hd, st = _quench(HT, 1, "6-31g", "HF")
+    run = EhrenfestRun(hd, st, pair.daughter.atom_coords(), np.zeros((2, 3)), pair.masses_daughter,
+                       0.2, n_e=2, tol=1e-12)
+    Et = np.array([r["E_tot"] for r in run.run(100)])           # 40 a.u.
+    assert Et.max() - Et.min() < 1e-5
+    _, _, hd, st = _quench(HT, 1, "6-31g", "HF")
+    rows, _ = run_fixed(hd, st, 0.2, 200, tol=1e-12, method="cfm4")
+    assert rows[-1]["E"] - rows[0]["E"] < -1e-3

@@ -58,10 +58,17 @@ def _blocks(Fp, restricted):
     return [Fp] if restricted else [Fp[0], Fp[1]]
 
 
-def refresh(ham, st: ElectronState):
-    """Rebuild F'(t) and E at the current geometry (after a geometry change)."""
+def refresh(ham, st: ElectronState, keep_history: bool = False):
+    """Rebuild F'(t) and E at the current geometry (after a geometry change).
+
+    keep_history=True keeps F'(t-dt), F'(t-2dt) for the extrapolation/interpolation of the next
+    step (used inside Ehrenfest runs, where the geometry changes by O(v dT) between segments).
+    """
     F, E = ham.fock_energy(density_ao(ham, st))
-    st.F_now, st.F_prev, st.E = ham.to_orth(F), None, E
+    st.F_now, st.E = ham.to_orth(F), E
+    if not keep_history:
+        st.F_prev = None
+        st.F_prev2 = None
     return F
 
 
@@ -90,8 +97,72 @@ def magnus2_step(ham, st: ElectronState, dt: float, tol: float = 1e-7, maxiter: 
     return F_ao, nfock
 
 
+_C1, _C2 = 0.5 - 3 ** 0.5 / 6, 0.5 + 3 ** 0.5 / 6           # Gauss-Legendre nodes
+_A1, _A2 = (3 - 2 * 3 ** 0.5) / 12, (3 + 2 * 3 ** 0.5) / 12     # CF4 weights (Blanes & Moan 2006)
+
+
+def _interp(hist, Fp, s):
+    """F(t + s dt) by Lagrange interpolation through the known F at t-2dt, t-dt, t and the iterated F(t+dt).
+
+    ``hist`` = [F(t-2dt), F(t-dt), F(t)] (missing entries are None at the start of a run). With all
+    four points the interpolant is cubic (error O(dt^4)), which keeps CFM4 globally fourth order.
+    """
+    pts = [(-2.0, hist[0]), (-1.0, hist[1]), (0.0, hist[2]), (1.0, Fp)]
+    pts = [(x, f) for x, f in pts if f is not None]
+    out = 0.0
+    for i, (xi, fi) in enumerate(pts):
+        w = 1.0
+        for j, (xj, _) in enumerate(pts):
+            if j != i:
+                w *= (s - xj) / (xi - xj)
+        out = out + w * fi
+    return out
+
+
+def cfm4_step(ham, st: ElectronState, dt: float, tol: float = 1e-7, maxiter: int = 10):
+    """Fourth-order commutator-free Magnus step (two exponentials), self-consistent in F(t+dt).
+
+    EXPERIMENTAL. Globally fourth order for short times (verified), but F at the Gauss nodes comes
+    from polynomial interpolation over past steps, so the scheme is not time symmetric and the energy
+    drifts secularly (HT/6-31G HF: -3.9e-2 Eh over 40 a.u. at dt = 0.2). Use magnus2 for production.
+
+    C(t+dt) = exp(-i dt (a1 F1 + a2 F2)) exp(-i dt (a2 F1 + a1 F2)) C(t),  F_k = F(t + c_k dt),
+    with F at the Gauss nodes interpolated from F(t-dt), F(t) and the iterated F(t+dt).
+    """
+    if st.F_now is None:
+        refresh(ham, st)
+    hist = [getattr(st, "F_prev2", None), st.F_prev, st.F_now]
+    if hist[1] is None:
+        hist[0] = None
+    F0 = st.F_now
+    # predictor for F(t+dt): polynomial extrapolation through the known points
+    Fp = _interp([None] + hist[:2], F0, 2.0) if hist[1] is not None else F0
+    nfock = 0
+    for it in range(maxiter):
+        F1, F2 = _interp(hist, Fp, _C1), _interp(hist, Fp, _C2)
+        Ua = [_expm_h(f, dt) for f in _blocks(_A2 * F1 + _A1 * F2, st.restricted)]
+        Ub = [_expm_h(f, dt) for f in _blocks(_A1 * F1 + _A2 * F2, st.restricted)]
+        Cnew = [ub @ (ua @ c) for ua, ub, c in zip(Ua, Ub, st.C)]
+        trial = ElectronState(Cnew, st.occ, st.restricted)
+        F_ao, E = ham.fock_energy(density_ao(ham, trial))
+        nfock += 1
+        Fp_new = ham.to_orth(F_ao)
+        err = np.abs(Fp_new - Fp).max()
+        Fp = Fp_new
+        if err < tol:
+            break
+    st.C = Cnew
+    st.F_prev2, st.F_prev, st.F_now, st.E = st.F_prev, F0, Fp, E
+    st.t += dt
+    st.last_err, st.last_iter = err, it + 1
+    return F_ao, nfock
+
+
+STEPPERS = {"magnus2": magnus2_step, "cfm4": cfm4_step}
+
+
 def run_fixed(ham, st: ElectronState, dt: float, nsteps: int, observe=None, every: int = 1,
-              tol: float = 1e-7):
+              tol: float = 1e-7, method: str = "magnus2"):
     """Fixed-nuclei propagation. ``observe(ham, st, P) -> dict`` is called every ``every`` steps."""
     rows = []
     if st.F_now is None:
@@ -103,8 +174,9 @@ def run_fixed(ham, st: ElectronState, dt: float, nsteps: int, observe=None, ever
         rows.append(row)
     rec()
     nf = 0
+    step = STEPPERS[method]
     for i in range(1, nsteps + 1):
-        _, n = magnus2_step(ham, st, dt, tol=tol)
+        _, n = step(ham, st, dt, tol=tol)
         nf += n
         if i % every == 0:
             rec()

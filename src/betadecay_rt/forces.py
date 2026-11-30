@@ -107,7 +107,7 @@ def energy_gradient(ham, P, F, grid_response=False):
         de[ia] += g.extra_force(ia, envs)
     # DF auxiliary-basis response of the imaginary exchange term.
     # PySCF 2.15.1 (df.grad.rhf.get_jk, hermi=0) returns vk.aux with the opposite sign for an
-    # antisymmetric density matrix (verified against finite differences, diag/dfk.py; the 3-centre
+    # antisymmetric density matrix (verified against finite differences, scripts/phase0/diag_df_aux_sign.py; the 3-centre
     # part is correct). Hence +0.5 / +1 here instead of the -0.5 / -1 used for the real part.
     if vkA is not None:
         if R.ndim == 2:
