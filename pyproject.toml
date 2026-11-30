@@ -1,0 +1,26 @@
+[project]
+name = "betadecay-rt"
+version = "0.0.1"
+description = "RT-TDDFT/Ehrenfest dynamics after tritium beta decay in many-electron molecules"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "h5py",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.3",
+    "pandas>=3.0.6",
+    "pyscf==2.15.1",
+    "scipy>=1.18.1",
+]
+
+[project.optional-dependencies]
+bench = ["rdkit"]
+forge = ["pyscf-forge==1.1.1"]
+
+# Managed with uv. No dependency on the predecessor project (~/projects/beta-decay, read-only);
+# needed predecessor code is copied into src/betadecay_rt/legacy/ or rewritten here.
+# TiDES:  uv add "tides @ git+https://github.com/jskretchmer/TIDES"   (PyPI "tides" is a different package)
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

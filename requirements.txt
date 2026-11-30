@@ -1,0 +1,12 @@
+# Core (versions checked on PyPI 2026-11-30)
+pyscf==2.15.1
+numpy
+scipy
+pandas
+matplotlib
+h5py
+rdkit          # geometry generation for benchmarks
+# Optional
+pyscf-forge==1.1.1
+# TiDES (Kretchmer group) -- install from GitHub; the PyPI package named "tides" is unrelated:
+#   pip install git+https://github.com/jskretchmer/TIDES
