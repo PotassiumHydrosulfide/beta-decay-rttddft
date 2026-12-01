@@ -43,6 +43,8 @@ def save(path: str, run: EhrenfestRun, **meta) -> None:
                        grid_response=bool(run.grid_response), method=_METHOD_OF[run.stepper],
                        restricted=bool(st.restricted), st_t=st.t, E=st.E, nspin=len(st.C))
         f["R"], f["v"], f["grad"], f["M"] = run.R, run.v, run.grad, run.M[:, 0]
+        if getattr(run, "U", None) is not None:
+            f["U"] = run.U
         for s, (c, o) in enumerate(zip(st.C, st.occ)):
             f[f"C{s}"], f[f"occ{s}"] = c, o
         for name in ("F_now", "F_prev", "F_prev2"):
@@ -79,6 +81,7 @@ def restore(path: str, ham) -> tuple[EhrenfestRun, dict]:
         occ = [f[f"occ{s}"][()] for s in range(nspin)]
         hist = {n: (f[n][()] if n in f else None) for n in ("F_now", "F_prev", "F_prev2")}
         R, v, grad, M = f["R"][()], f["v"][()], f["grad"][()], f["M"][()]
+        U = f["U"][()] if "U" in f else None
     if ham.restricted != bool(a["restricted"]):
         raise ValueError("checkpoint and Hamiltonian disagree on restricted/unrestricted")
     st = ElectronState(C, occ, bool(a["restricted"]), float(a["st_t"]), hist["F_prev"], hist["F_now"],
@@ -88,6 +91,7 @@ def restore(path: str, ham) -> tuple[EhrenfestRun, dict]:
     run = EhrenfestRun.__new__(EhrenfestRun)
     run.ham, run.st = ham, st
     run.R, run.v, run.grad, run.M = R, v, grad, M[:, None]
+    run.U = U
     run.dt, run.n_e, run.tol = float(a["dt"]), int(a["n_e"]), float(a["tol"])
     run.grid_response = bool(a["grid_response"])
     run.stepper = STEPPERS[a["method"]]

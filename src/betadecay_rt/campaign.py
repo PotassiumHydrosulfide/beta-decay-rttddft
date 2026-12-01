@@ -41,7 +41,7 @@ import time
 import traceback
 
 MANIFEST_FIELDS = ["traj_id", "system", "basis", "xc", "df", "dt", "n_e", "t_fs", "method",
-                   "grid_response", "obs_every_au", "e_drift_max", "tol"]
+                   "grid_response", "obs_every_au", "e_drift_max", "tol", "restricted", "group"]
 RC_COMPLETE, RC_ALREADY, RC_STOPPED, RC_ERROR, RC_IDLE = 0, 11, 10, 1, 12
 MAX_FAIL = 2
 
@@ -139,6 +139,31 @@ def init_campaign(cdir, system, n, *, basis=None, xc="pbe0", df=True, dt=0.05, n
     return rows
 
 
+def write_campaign(cdir, inits, rows, note=""):
+    """Write a campaign from explicit initial conditions (production sampling).
+
+    ``inits``: list of dicts with coords (natm,3, Bohr), vel (natm,3, a.u.), symbols, decay_index
+    and optionally charge (parent charge), decay_basis ("union"/"parent"/"daughter"), U (natm,3
+    linear constraint direction, see EhrenfestRun) and any extra arrays (stored, not used).
+    ``rows``: matching manifest rows (MANIFEST_FIELDS; traj_id must be unique).
+    """
+    import numpy as np
+    if os.path.exists(os.path.join(cdir, "manifest.csv")):
+        raise FileExistsError(f"{cdir} already holds a campaign")
+    os.makedirs(os.path.join(cdir, "init"), exist_ok=True)
+    os.makedirs(os.path.join(cdir, "traj"), exist_ok=True)
+    ids = [r["traj_id"] for r in rows]
+    if len(set(ids)) != len(ids) or len(rows) != len(inits):
+        raise ValueError("rows/inits mismatch or duplicate traj_id")
+    for r, ini in zip(rows, inits):
+        np.savez(os.path.join(cdir, "init", f"{r['traj_id']}.npz"), **ini)
+    with open(os.path.join(cdir, "manifest.csv"), "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=MANIFEST_FIELDS, extrasaction="raise", restval="")
+        w.writeheader(); w.writerows(rows)
+    event(cdir, "campaign_init", f"n={len(rows)} {note}")
+    return rows
+
+
 # ----------------------------------------------------------------------------- one trajectory
 def _record_fingerprint(cdir, td, tid):
     """Write fingerprint.json at the first segment; log any change of numerics key on resume."""
@@ -231,12 +256,17 @@ def run_trajectory(cdir, row, should_stop=lambda: False, ckpt_wall_s=300.0, max_
     atoms = [(str(s), tuple(x)) for s, x in zip(init["symbols"], init["coords"])]
     didx = int(init["decay_index"])
     xc, df = row["xc"], bool(int(row["df"]))
+    restricted = bool(int(row.get("restricted") or 1))
+    charge = int(init["charge"]) if "charge" in init.files else 0
+    dbasis = str(init["decay_basis"]) if "decay_basis" in init.files else "union"
+    U = init["U"] if "U" in init.files else None
     dt, n_e = float(row["dt"]), int(row["n_e"])
     nsteps = int(round(float(row["t_fs"]) * AU_PER_FS / (dt * n_e)))
     every = max(1, int(round(float(row["obs_every_au"]) / (dt * n_e))))
     e_drift_max = float(row["e_drift_max"])
-    pair = build_pair(atoms, didx, row["basis"], unit="Bohr", max_memory=max_memory)
-    hd = Hamiltonian(pair.daughter, xc=xc, df=df, max_memory=max_memory)
+    pair = build_pair(atoms, didx, row["basis"], charge=charge, decay_basis=dbasis, unit="Bohr",
+                      max_memory=max_memory)
+    hd = Hamiltonian(pair.daughter, xc=xc, df=df, restricted=restricted, max_memory=max_memory)
 
     _record_fingerprint(cdir, td, tid)
     cp = ck.latest(ckpath)
@@ -246,14 +276,14 @@ def run_trajectory(cdir, row, should_stop=lambda: False, ckpt_wall_s=300.0, max_
         _obs_truncate(obspath, int(meta["n_obs"]))
         event(cdir, "traj_resume", f"{tid} step={step}/{nsteps}")
     else:
-        hp = Hamiltonian(pair.parent, xc=xc, df=df, max_memory=max_memory)
+        hp = Hamiltonian(pair.parent, xc=xc, df=df, restricted=restricted, max_memory=max_memory)
         hp.mf.kernel()
         if not hp.mf.converged:
             raise RuntimeError("parent SCF did not converge")
         st = state_from_mos(hd, hp.mf.mo_coeff, hp.mf.mo_occ)
         run = EhrenfestRun(hd, st, pair.daughter.atom_coords(), init["vel"], pair.masses_daughter, dt,
                            n_e=n_e, grid_response=bool(int(row["grid_response"])), method=row["method"],
-                           tol=float(row.get("tol") or 1e-7))
+                           tol=float(row.get("tol") or 1e-7), U=U)
         step, E0 = 0, run.total_energy()
         if os.path.exists(obspath):
             os.remove(obspath)
