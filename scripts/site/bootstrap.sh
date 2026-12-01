@@ -56,9 +56,16 @@ log "$(uv --version)"
 
 # (4) environment
 cd "$CODE"
-export UV_NO_CONFIG=1
-[ -f .python-version ] || uv python pin 3.14 >/dev/null
-uv sync --frozen --group dev 2>&1 | tail -2
+export UV_NO_CONFIG=1          # ignore stray uv.toml/pyproject above CODE; it also ignores .python-version,
+[ -f .python-version ] || echo 3.14 > .python-version    # so the pin is passed explicitly below
+PYVER=$(cat .python-version)
+if [ -x .venv/bin/python ] && ! .venv/bin/python -c "import sys; sys.exit(not sys.version.startswith('$PYVER'))"; then
+  log "removing .venv built for $(.venv/bin/python -V 2>&1) (want $PYVER)"; rm -rf .venv
+fi
+if ! uv sync --frozen --group dev --python "$PYVER" > uv-sync.log 2>&1; then
+  tail -40 uv-sync.log; echo "BDRT-JSON:{\"ok\":false,\"error\":\"uv sync failed\"}"; exit 4
+fi
+tail -1 uv-sync.log
 PY=$CODE/.venv/bin/python
 
 # (5) tests + twin check
