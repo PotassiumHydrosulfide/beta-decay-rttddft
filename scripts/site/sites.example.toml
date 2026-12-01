@@ -1,0 +1,53 @@
+# Example coordinator site list (copy to <coordinator home>/sites.toml and set campaign).
+# speed = per-process throughput relative to the local x86 sandbox (Ryzen 7 9800X3D) running the
+# same work fully loaded (4 x 1 thread); measure with scripts/site/throughput.py (~15 min).
+# Rows whose mem_mb exceeds mem_per_slot_mb are never sent to a site.
+
+[coordinator]
+campaign = "CHANGE-ME"
+purge_ckpt = true          # delete checkpoints on the site after a verified harvest
+
+[defaults]
+threads = 1
+buffer_h = 24              # wall hours of queued work kept on each site
+dead_after_h = 6
+
+# Local sandbox: at most 4 CPUs, each worker segment <= 1 h (user rule).
+[site.sandbox]
+transport = "local"
+root = "/path/to/workspace/bdrt-sites/sandbox"
+code = "/path/to/workspace/repos/beta-decay-rttddft"
+slots = 4
+speed = 1.0
+mem_per_slot_mb = 8000
+max_wall_s = 3300
+
+# GCP n4a-custom-12 Spot (aarch64 Neoverse-N3), numerics_key e805468a1257 (code 1f00a52).
+# speed is an ESTIMATE from the 2026-12-01 layout test (12x1 whole-VM throughput 0.82x of local
+# 8x1); re-measure with throughput.py when the VM is free.  The production GCP worker
+# (~/beta-decay-rttddft, bdrt-worker.service) is separate from this site.
+[site.gcp-n4a]
+transport = "claude"
+host = "gcp-n4a"
+root = "/home/claude/bdrt-site"
+code = "/home/claude/bdrt-site-code"
+xfer = "/home/claude/.claude-science-scratch/bdrt-xfer"
+slots = 12
+speed = 0.55
+mem_per_slot_mb = 1900
+autostart = true
+
+# Personal Proxmox LXC, Intel Core Ultra 5 250K Plus, 6 P-cores usable, 16 GiB, no swap, no root.
+# Measured 2026-12-01 (throughput.py, 6 x 1, 11 min): HTO aug-cc-pVTZ 6.07 s/step,
+# C2H5T cc-pVTZ 26.5 s/step per process = 1.09-1.11x the local reference (local run was loaded);
+# speed set conservatively to 1.0.  numerics_key 31a2944b9c6c.
+[site.compute-pve]
+transport = "claude"
+host = "compute-pve"
+root = "/home/claude/bdrt-site"
+code = "/home/claude/bdrt-site-code"
+xfer = "/home/claude/.claude-science-scratch/bdrt-xfer"
+slots = 6
+speed = 1.0
+mem_per_slot_mb = 2500
+autostart = true           # no root / no linger: workers are started detached by the coordinator
