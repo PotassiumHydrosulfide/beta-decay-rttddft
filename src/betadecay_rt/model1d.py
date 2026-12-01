@@ -292,6 +292,100 @@ def propagate_B(grid: CIGrid, R0, P0, t_end: float, dt: float = 0.05, every: int
     return res
 
 
+# ----------------------------------------------------------------------------- FSSH (branching test)
+def propagate_FSSH(grid: CIGrid, R0, P0, t_end: float, dt: float = 0.05, every: int = 20,
+                   R_cut: float = 6.0, edc: float | None = 0.1, seed: int = 0, nstate: int | None = None):
+    """Fewest-switches surface hopping on the same H(R) as B (branching-correction test).
+
+    Electrons: c propagated exactly in the Löwdin-pair basis (as in B). Active adiabatic state
+    followed by local diabatisation (overlap of eigenvectors between steps); hop probabilities
+    from adiabatic population changes (Granucci-Persico 2001 form); momentum rescaled along R,
+    frustrated hops rejected; optional energy-based decoherence (EDC, C = ``edc`` Eh,
+    Granucci-Persico 2007). Initial active state drawn from |<k|c_p(R0)>|^2.
+    Force on the active state: -w_a^T H'(R) w_a. ``nstate`` limits the adiabatic manifold used
+    for hopping (default: all).
+    """
+    rng = np.random.default_rng(seed)
+    m_ = grid.model
+    sp, dsp = grid.spline(), grid.spline().derivative()
+    Rlo, Rhi = grid.R[0], grid.R[-1]
+    cp_sp = CubicSpline(grid.R, grid.cp, axis=0)
+    mu = m_.mu_d
+    R = np.array(R0, float); P = np.array(P0, float); n = len(R)
+    c = cp_sp(R).astype(np.complex128); c /= np.linalg.norm(c, axis=1)[:, None]
+    H = lambda x: sp(np.clip(x, Rlo, Rhi))
+    def dH(x):
+        D = dsp(np.clip(x, Rlo, Rhi)); D[(x < Rlo) | (x > Rhi)] = 0.0; return D
+    E, W = np.linalg.eigh(H(R))
+    ns = nstate or E.shape[1]
+    a = np.einsum("nji,nj->ni", W, c)
+    pop = np.abs(a[:, :ns]) ** 2
+    act = np.array([rng.choice(ns, p=p / p.sum()) for p in pop])
+    idx = np.arange(n)
+    def force(Wx, act_):
+        w = Wx[idx, :, act_]
+        return -np.einsum("ni,nij,nj->n", w, dH(R), w)
+    F = force(W, act)
+    E0 = E[idx, act] + P ** 2 / (2 * mu)
+    out = {k: [] for k in ("t", "R", "act", "dE", "nhop")}
+    nhop = np.zeros(n, int)
+    def record(t):
+        out["t"].append(t); out["R"].append(R.copy()); out["act"].append(act.copy())
+        out["dE"].append(E[idx, act] + P ** 2 / (2 * mu) - E0); out["nhop"].append(nhop.copy())
+    record(0.0)
+    for it in range(1, int(round(t_end / dt)) + 1):
+        P += 0.5 * dt * F
+        R += 0.5 * dt * P / mu
+        e, V = np.linalg.eigh(H(R))
+        c = np.einsum("nij,nj,nkj,nk->ni", V, np.exp(-1j * dt * e), V.conj(), c)
+        R += 0.5 * dt * P / mu
+        Eo, Wo, ao = E, W, a
+        E, W = np.linalg.eigh(H(R))
+        # local diabatisation: align eigenvector order/sign with the previous step
+        O = np.einsum("nji,njk->nik", Wo, W)
+        perm = np.argmax(np.abs(O), axis=2)
+        ok = np.all(np.sort(perm, axis=1) == np.arange(E.shape[1]), axis=1)
+        perm[~ok] = np.arange(E.shape[1])
+        W = np.take_along_axis(W, perm[:, None, :], axis=2)
+        E = np.take_along_axis(E, perm, axis=1)
+        sgn = np.sign(np.einsum("nji,nji->ni", Wo, W)); sgn[sgn == 0] = 1
+        W = W * sgn[:, None, :]
+        a = np.einsum("nji,nj->ni", W, c)
+        rho_o, rho_n = np.abs(ao[:, :ns]) ** 2, np.abs(a[:, :ns]) ** 2
+        # hopping
+        dra = rho_o[idx, act] - rho_n[idx, act]
+        gain = np.clip(rho_n - rho_o, 0, None); gain[idx, act] = 0
+        prob = np.where(dra[:, None] > 0, dra[:, None] / np.maximum(rho_o[idx, act], 1e-14)[:, None]
+                        * gain / np.maximum(gain.sum(1), 1e-14)[:, None], 0.0)
+        cum = np.cumsum(prob, axis=1)
+        x = rng.random(n)
+        tgt = np.where(x < cum[:, -1], np.argmax(cum > x[:, None], axis=1), -1)
+        for k in np.nonzero(tgt >= 0)[0]:
+            b = tgt[k]
+            Ekin_new = P[k] ** 2 / (2 * mu) + E[k, act[k]] - E[k, b]
+            if Ekin_new > 0:
+                P[k] = np.sign(P[k]) * np.sqrt(2 * mu * Ekin_new)
+                act[k] = b; nhop[k] += 1
+        # energy-based decoherence on the adiabatic amplitudes
+        if edc:
+            Ekin = P ** 2 / (2 * mu)
+            dEa = np.abs(E - E[idx, act][:, None])
+            tau = (1.0 + edc / np.maximum(Ekin, 1e-12))[:, None] / np.maximum(dEa, 1e-12)
+            damp = np.exp(-dt / tau); damp[idx, act] = 1.0
+            a = a * damp
+            rest = 1 - np.sum(np.abs(a) ** 2, axis=1) + np.abs(a[idx, act]) ** 2
+            a[idx, act] *= np.sqrt(np.clip(rest, 0, None)) / np.maximum(np.abs(a[idx, act]), 1e-14)
+            c = np.einsum("nij,nj->ni", W, a)
+        F = force(W, act)
+        P += 0.5 * dt * F
+        if it % every == 0:
+            record(it * dt)
+    res = {k: np.array(v) for k, v in out.items()}
+    res["P_bound"] = (res["R"] < R_cut).mean(axis=1)
+    res["mean_R"] = res["R"].mean(axis=1)
+    return res
+
+
 # ----------------------------------------------------------------------------- A0: predecessor
 def a0_predecessor(npz_path: str, system: str, recoil: float = 0.0, t_end: float = 80.0, dt: float = 0.1):
     """Re-run the predecessor's uncoupled-channel propagation (scripts/run_*_with_rep.py) from its

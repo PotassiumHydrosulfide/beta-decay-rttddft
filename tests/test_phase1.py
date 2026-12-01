@@ -125,3 +125,15 @@ def test_constrained_ehrenfest_and_restart(tmp_path):
     for _ in range(5):
         run.step(); run2.step()
     assert np.allclose(run.R, run2.R, atol=1e-12) and run2.U is not None
+
+
+def test_fssh_edc_short():
+    ht_box = m.build_grid(m.ht_model(), 0.4, 25.0, 0.01)
+    E0, chi = m.ground_state(ht_box.R, ht_box.Up, ht_box.model.mu_p)
+    R0, P0, _ = s.wigner_1d(ht_box.R, chi, 200, np.random.default_rng(4))
+    f = m.propagate_FSSH(ht_box, R0, P0, 80.0, dt=0.05, edc=0.1, seed=0)
+    nohop = f["nhop"][-1] == 0
+    assert np.abs(f["dE"][:, nohop]).max() < 1e-5
+    assert np.abs(f["dE"]).max() < 2e-3       # a hop between half kicks costs O(dt * dF)
+    assert abs((f["act"][0] == 0).mean() - 0.576) < 0.06    # initial channel ~ projection weight
+    assert abs(f["mean_R"][-1] - 1.97) < 0.08
