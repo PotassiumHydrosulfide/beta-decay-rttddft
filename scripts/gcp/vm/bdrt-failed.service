@@ -1,7 +1,0 @@
-[Unit]
-Description=betadecay-rt worker crash-loop handler
-
-[Service]
-Type=oneshot
-User=claude
-ExecStart=/opt/bdrt/bdrt-failed.sh

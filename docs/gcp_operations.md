@@ -6,7 +6,7 @@
 | VM (`n4a-custom-12-24576`, Spot, us-central1-b) | `bdrt-worker.service` | 부팅 시 `CAMPAIGN_DIR` 캠페인 실행 (`python -m betadecay_rt.campaign run`) |
 | | `bdrt-shutdown-sync.service` | 부팅 기록, 종료 시(워커가 멈춘 뒤) 선점 여부 기록 + 최종 GCS 업로드 |
 | | `bdrt-sync.timer` | 15분마다 `~/bdrt-runs` → `gs://computation-project-bdrt/runs/` |
-| | `bdrt-failed.service` | 워커가 30분 안에 3번 비정상 종료 → 플래그 삭제 (+ 전원 끔) |
+| | `bdrt-run.sh` 크래시 카운터 | 워커가 오류로 연속 3번 종료 → 플래그 삭제 (+ 전원 끔). 수동 재시작·선점은 세지 않음 |
 | Cloud Run 함수 `bdrt-restarter` | `scripts/gcp/restarter/main.py` | 5분마다: 플래그가 있고 VM이 `TERMINATED`면 `start` |
 | Cloud Scheduler `bdrt-restarter` | | 함수 호출 (OIDC) |
 | GCS | `control/run_enabled` | 자동 재시작 허용 플래그. 캠페인 완료/크래시 루프 시 VM이 직접 삭제 |

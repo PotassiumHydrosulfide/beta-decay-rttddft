@@ -3,9 +3,7 @@ Description=betadecay-rt Ehrenfest campaign worker
 Wants=network-online.target bdrt-shutdown-sync.service
 After=network-online.target bdrt-shutdown-sync.service
 ConditionPathExists=/etc/bdrt/bdrt.env
-StartLimitIntervalSec=1800
-StartLimitBurst=3
-OnFailure=bdrt-failed.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
