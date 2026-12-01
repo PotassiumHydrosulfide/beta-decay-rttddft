@@ -1,0 +1,9 @@
+[Unit]
+Description=betadecay-rt GCS upload every 15 min
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

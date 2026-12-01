@@ -1,0 +1,8 @@
+[Unit]
+Description=betadecay-rt periodic GCS upload
+ConditionPathExists=/etc/bdrt/bdrt.env
+
+[Service]
+Type=oneshot
+User=claude
+ExecStart=/opt/bdrt/bdrt-sync.sh

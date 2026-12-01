@@ -1,0 +1,22 @@
+[Unit]
+Description=betadecay-rt Ehrenfest campaign worker
+Wants=network-online.target bdrt-shutdown-sync.service
+After=network-online.target bdrt-shutdown-sync.service
+ConditionPathExists=/etc/bdrt/bdrt.env
+StartLimitIntervalSec=1800
+StartLimitBurst=3
+OnFailure=bdrt-failed.service
+
+[Service]
+Type=simple
+User=claude
+EnvironmentFile=/etc/bdrt/bdrt.env
+ExecStart=/opt/bdrt/bdrt-run.sh
+# SIGTERM -> the campaign runner forwards it; slots finish the current nuclear step and checkpoint
+KillMode=mixed
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

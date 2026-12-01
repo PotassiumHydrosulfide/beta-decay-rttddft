@@ -1,0 +1,16 @@
+[Unit]
+Description=betadecay-rt boot log and final GCS sync at shutdown (stops after the worker)
+Wants=network-online.target
+After=network-online.target snapd.service google-guest-agent.service
+ConditionPathExists=/etc/bdrt/bdrt.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=claude
+ExecStart=/opt/bdrt/bdrt-boot.sh
+ExecStop=/opt/bdrt/bdrt-on-stop.sh
+TimeoutStopSec=14
+
+[Install]
+WantedBy=multi-user.target
