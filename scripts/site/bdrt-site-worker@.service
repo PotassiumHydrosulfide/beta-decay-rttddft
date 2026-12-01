@@ -1,0 +1,24 @@
+# Optional: keep a follow-mode worker alive across reboots on a site (system unit, needs sudo).
+#   sed "s/^User=.*/User=$USER/" bdrt-site-worker@.service | sudo tee /etc/systemd/system/bdrt-site-worker@.service
+#   printf 'CODE=%s\nSITE_ROOT=%s\nSLOTS=12\nTHREADS=1\n' ~/beta-decay-rttddft ~/bdrt-site | sudo tee /etc/bdrt-site.env
+#   sudo systemctl daemon-reload && sudo systemctl enable --now bdrt-site-worker@<campaign>
+# (systemd does not expand variables in User=, so the sed above fills it in.)
+# The instance name is the campaign; the worker idles (follow mode, no idle exit) until the
+# coordinator appends rows.  `coord worker <home> <site> stop` makes it checkpoint and exit;
+# systemd then restarts it after RestartSec, which resumes from the checkpoints.
+[Unit]
+Description=betadecay_rt site worker for campaign %i
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/bdrt-site.env
+User=CHANGE_ME
+ExecStart=/bin/sh -c 'PYTHONPATH="$CODE/src" exec "$CODE/.venv/bin/python" -m betadecay_rt.campaign run "$SITE_ROOT/campaigns/%i" --follow --idle-exit 0 --slots "$SLOTS" --threads "$THREADS"'
+KillSignal=SIGTERM
+TimeoutStopSec=120
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

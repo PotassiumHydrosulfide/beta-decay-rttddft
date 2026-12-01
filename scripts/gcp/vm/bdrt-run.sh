@@ -16,7 +16,7 @@ while kill -0 "$pid" 2>/dev/null; do wait "$pid"; rc=$?; done   # wait again aft
 bdrt_event worker_exit "rc=$rc"
 case $rc in
   0)     echo 0 > "$CRASHES"; /opt/bdrt/bdrt-complete.sh; exit 0 ;;   # completed in this run
-  10|11) echo 0 > "$CRASHES"; exit 0 ;;                            # stopped by signal / already complete
+  10|11|12) echo 0 > "$CRASHES"; exit 0 ;;                         # stopped by signal / already complete
 esac
 n=$(( $(cat "$CRASHES" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$CRASHES"
 if [ "$n" -ge "$MAX_CRASHES" ]; then

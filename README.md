@@ -42,3 +42,18 @@ Managed with uv (`pyproject.toml` + `uv.lock`, Python ≥ 3.14, PySCF 2.15.1):
 Pin BLAS/OpenMP threads per process (unpinned concurrent runs were ~300x slower in testing):
 
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 python scripts/<run>.py   # e.g. 4 processes x 2 threads
+
+## Multi-server campaigns
+
+Trajectory ensembles can be spread over heterogeneous Linux servers (x86_64 / aarch64) from a
+local coordinator that needs only the Python standard library and SSH:
+
+* `betadecay_rt.coord` - master manifest, assignment ledger, `sync` (harvest, rebalance, dispatch);
+  usage and placement policy in its module docstring.
+* `betadecay_rt.siteagent` - server-side commands (append, revoke, pack, ack, status, workers).
+* `betadecay_rt.sites` - `sites.toml` profiles and environment fingerprints (`numerics_key`).
+* `betadecay_rt.transport` - local, OpenSSH and Claude Science transports.
+* `scripts/site/` - `push_code.sh` + `bootstrap.sh` (server onboarding), `twin_check.py`
+  (cross-architecture agreement with `tests/data/twin_reference.npz`), optional systemd unit.
+
+A trajectory always runs to completion on one site; only rows that have not started are moved.

@@ -7,17 +7,26 @@ Layout of a campaign directory::
     <campaign>/traj/<traj_id>/ckpt.h5  latest exact checkpoint (+ ckpt.h5.prev)
     <campaign>/traj/<traj_id>/obs.h5   observables, truncated on resume to the checkpoint
     <campaign>/traj/<traj_id>/DONE | FAILED | fail_count | errors.log | lock
+    <campaign>/traj/<traj_id>/REVOKED  taken back by the coordinator before it started (never run)
+    <campaign>/traj/<traj_id>/HARVESTED  results copied to the coordinator (site-agent ``ack``)
+    <campaign>/traj/<traj_id>/fingerprint.json  environment of the first segment (sites.fingerprint)
     <campaign>/events.csv              time, event, detail
-    <campaign>/COMPLETE                written once every trajectory is DONE or FAILED
+    <campaign>/COMPLETE                written once every trajectory is DONE or FAILED (not in --follow)
+    <campaign>/worker.json             pid/host/start of the running ``run`` process; heartbeat file
+    <campaign>/STOP                    ask a running ``run`` to checkpoint and exit (rc 10)
 
 Command line (``python -m betadecay_rt.campaign ...``)::
 
     init   <dir> --system HT --n 4 ...   build a campaign (smoke-test sampling, see init_campaign)
     run    <dir> --slots 12 --threads 1  run all trajectories with N worker processes
+           [--follow --idle-exit S]      keep polling the manifest for rows appended later
+           [--max-wall S]                checkpoint and stop after S seconds (resumable)
     status <dir>                         per-trajectory progress
 
 ``run`` exit codes: 0 campaign completed in this invocation, 11 it was already complete,
-10 stopped by SIGTERM/SIGINT (resumable), 1 error.
+10 stopped by SIGTERM/SIGINT/STOP file/--max-wall (resumable), 12 follow mode idle exit, 1 error.
+Multi-server use: rows are appended and revoked by ``betadecay_rt.siteagent`` on behalf of the
+local coordinator ``betadecay_rt.coord``; both take the same per-trajectory O_EXCL ``lock``.
 """
 from __future__ import annotations
 
@@ -33,7 +42,7 @@ import traceback
 
 MANIFEST_FIELDS = ["traj_id", "system", "basis", "xc", "df", "dt", "n_e", "t_fs", "method",
                    "grid_response", "obs_every_au", "e_drift_max", "tol"]
-RC_COMPLETE, RC_ALREADY, RC_STOPPED, RC_ERROR = 0, 11, 10, 1
+RC_COMPLETE, RC_ALREADY, RC_STOPPED, RC_ERROR, RC_IDLE = 0, 11, 10, 1, 12
 MAX_FAIL = 2
 
 
@@ -63,6 +72,15 @@ def _fail_count(td):
 
 def is_final(td):
     return os.path.exists(os.path.join(td, "DONE")) or os.path.exists(os.path.join(td, "FAILED"))
+
+
+def is_revoked(td):
+    return os.path.exists(os.path.join(td, "REVOKED"))
+
+
+def runnable(td):
+    """Not DONE, FAILED or REVOKED (a lock may still be held by a running slot)."""
+    return not (is_final(td) or is_revoked(td))
 
 
 def record_failure(cdir, tid, msg):
@@ -122,6 +140,25 @@ def init_campaign(cdir, system, n, *, basis=None, xc="pbe0", df=True, dt=0.05, n
 
 
 # ----------------------------------------------------------------------------- one trajectory
+def _record_fingerprint(cdir, td, tid):
+    """Write fingerprint.json at the first segment; log any change of numerics key on resume."""
+    import json
+
+    from .sites import fingerprint
+    fp = fingerprint()
+    path = os.path.join(td, "fingerprint.json")
+    if not os.path.exists(path):
+        with open(path + ".tmp", "w") as f:
+            json.dump(fp, f, indent=1)
+        os.replace(path + ".tmp", path)
+        return
+    old = json.load(open(path)).get("numerics_key")
+    if old != fp["numerics_key"]:
+        with open(os.path.join(td, "fingerprint_changes.log"), "a") as f:
+            f.write(json.dumps(dict(time=_now(), **fp)) + "\n")
+        event(cdir, "env_changed", f"{tid} {old}->{fp['numerics_key']}")
+
+
 _OBS_SCALARS = ("t", "E_el", "E_kin", "E_tot", "nfock", "step")
 
 
@@ -201,6 +238,7 @@ def run_trajectory(cdir, row, should_stop=lambda: False, ckpt_wall_s=300.0, max_
     pair = build_pair(atoms, didx, row["basis"], unit="Bohr", max_memory=max_memory)
     hd = Hamiltonian(pair.daughter, xc=xc, df=df, max_memory=max_memory)
 
+    _record_fingerprint(cdir, td, tid)
     cp = ck.latest(ckpath)
     if cp is not None:
         run, meta = ck.restore(cp, hd)
@@ -249,14 +287,42 @@ def run_trajectory(cdir, row, should_stop=lambda: False, ckpt_wall_s=300.0, max_
 
 
 # ----------------------------------------------------------------------------- worker processes
-def _try_lock(td, slot):
+def _try_lock(td, slot, recheck=True):
+    """Take the trajectory's O_EXCL lock.  With ``recheck`` the row must still be runnable once the
+    lock is held (a revoke may have completed between the caller's check and the lock)."""
     os.makedirs(td, exist_ok=True)
     try:
         fd = os.open(os.path.join(td, "lock"), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         return False
     os.write(fd, f"{os.getpid()} slot={slot} {_now()}\n".encode()); os.close(fd)
+    if recheck and not runnable(td):
+        _unlock(td)
+        return False
     return True
+
+
+def _pid_alive(pid):
+    """True if ``pid`` is a live betadecay_rt process on this machine."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        return b"betadecay_rt" in open(f"/proc/{pid}/cmdline", "rb").read()
+    except OSError:
+        return True
+
+
+def lock_stale(td):
+    p = os.path.join(td, "lock")
+    try:
+        pid = int(open(p).read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return os.path.exists(p)
+    return not _pid_alive(pid)
 
 
 def _unlock(td):
@@ -275,7 +341,7 @@ def slot_main(cdir, slot, ckpt_wall_s):
         claimed = None
         for row in load_manifest(cdir):
             td = tdir_of(cdir, row["traj_id"])
-            if not is_final(td) and _try_lock(td, slot):
+            if runnable(td) and _try_lock(td, slot):
                 claimed = row; break
         if claimed is None:
             return 0
@@ -290,60 +356,137 @@ def slot_main(cdir, slot, ckpt_wall_s):
 
 
 def _pending(cdir):
-    return [r["traj_id"] for r in load_manifest(cdir) if not is_final(tdir_of(cdir, r["traj_id"]))]
+    return [r["traj_id"] for r in load_manifest(cdir) if runnable(tdir_of(cdir, r["traj_id"]))]
 
 
-def run_main(cdir, slots, threads, ckpt_wall_s):
+def _locked(cdir, tids):
+    return sum(os.path.exists(os.path.join(tdir_of(cdir, t), "lock")) for t in tids)
+
+
+def worker_info(cdir):
+    """{'alive', 'pid', 'host', 'started', 'heartbeat_age_s'} of the campaign's ``run`` process."""
+    import json
+    import socket
+    p = os.path.join(cdir, "worker.json")
+    if not os.path.exists(p):
+        return {"alive": False}
+    try:
+        w = json.load(open(p))
+    except (OSError, ValueError):
+        return {"alive": False}
+    hb = os.path.join(cdir, "heartbeat")
+    w["heartbeat_age_s"] = round(time.time() - os.path.getmtime(hb), 1) if os.path.exists(hb) else None
+    w["alive"] = w.get("host") == socket.gethostname() and _pid_alive(int(w["pid"]))
+    return w
+
+
+def run_main(cdir, slots, threads, ckpt_wall_s, follow=False, idle_exit_s=1800.0, max_wall_s=0.0,
+             poll_s=2.0):
+    """Run the campaign with ``slots`` worker processes of ``threads`` threads each.
+
+    follow: never write COMPLETE; keep polling the manifest for appended rows and exit with
+    RC_IDLE after ``idle_exit_s`` seconds without runnable work (0 = never).
+    max_wall_s: after this many seconds ask the slots to checkpoint and return RC_STOPPED.
+    A file ``<cdir>/STOP`` has the same effect as SIGTERM.
+    """
+    import json
+    import socket
     cdir = os.path.abspath(cdir)
-    if os.path.exists(os.path.join(cdir, "COMPLETE")):
+    if not follow and os.path.exists(os.path.join(cdir, "COMPLETE")):
         return RC_ALREADY
-    for row in load_manifest(cdir):                      # single machine: locks are stale at start
-        _unlock(tdir_of(cdir, row["traj_id"]))
-    event(cdir, "run_start", f"slots={slots} threads={threads} pending={len(_pending(cdir))}")
+    if follow and not os.path.exists(os.path.join(cdir, "manifest.csv")):
+        from .siteagent import _read_manifest, _write_manifest, manifest_lock
+        with manifest_lock(cdir):                         # empty campaign: wait for appended rows
+            if not _read_manifest(cdir)[0]:
+                _write_manifest(cdir, list(MANIFEST_FIELDS), [])
+    w = worker_info(cdir)
+    if w.get("alive") and int(w["pid"]) != os.getpid():
+        event(cdir, "run_refused", f"worker pid {w['pid']} already running")
+        return RC_ERROR
+    for row in load_manifest(cdir):                      # clear locks of dead processes only
+        td = tdir_of(cdir, row["traj_id"])
+        if lock_stale(td):
+            _unlock(td)
+    stop_file, hb = os.path.join(cdir, "STOP"), os.path.join(cdir, "heartbeat")
+    with open(os.path.join(cdir, "worker.json.tmp"), "w") as f:
+        json.dump(dict(pid=os.getpid(), host=socket.gethostname(), started=_now(), slots=slots,
+                       threads=threads, follow=bool(follow)), f)
+    os.replace(os.path.join(cdir, "worker.json.tmp"), os.path.join(cdir, "worker.json"))
+    event(cdir, "run_start", f"slots={slots} threads={threads} follow={int(follow)} "
+                             f"pending={len(_pending(cdir))}")
     env = dict(os.environ, OMP_NUM_THREADS=str(threads), OPENBLAS_NUM_THREADS=str(threads),
                MKL_NUM_THREADS=str(threads), PYSCF_MAX_MEMORY=os.environ.get("BDRT_MAX_MEMORY", "3000"))
-    stopping = {"flag": False}
+    stopping = {"flag": False, "why": ""}
     procs = {}
+    t0 = time.monotonic()
+    idle_since = None
 
     def spawn(k):
         procs[k] = subprocess.Popen([sys.executable, "-m", "betadecay_rt.campaign", "slot", cdir,
                                      "--slot", str(k), "--ckpt-wall", str(ckpt_wall_s)], env=env)
 
-    def _sig(*_):
-        stopping["flag"] = True
-        for p in procs.values():
-            if p.poll() is None:
-                p.send_signal(signal.SIGTERM)
-    signal.signal(signal.SIGTERM, _sig); signal.signal(signal.SIGINT, _sig)
-    for k in range(min(slots, max(1, len(_pending(cdir))))):
-        spawn(k)
-    while procs:
-        time.sleep(1.0)
-        for k, p in list(procs.items()):
-            rc = p.poll()
-            if rc is None:
-                continue
-            del procs[k]
-            if rc != 0 and not stopping["flag"]:       # killed (e.g. OOM) or crashed: blame its lock
-                for row in load_manifest(cdir):
-                    lk = os.path.join(tdir_of(cdir, row["traj_id"]), "lock")
-                    if os.path.exists(lk) and f"slot={k} " in open(lk).read():
-                        record_failure(cdir, row["traj_id"], f"worker slot {k} exited with {rc}")
-                        _unlock(tdir_of(cdir, row["traj_id"]))
-                event(cdir, "slot_died", f"slot={k} rc={rc}")
-            locked = sum(os.path.exists(os.path.join(tdir_of(cdir, t), "lock")) for t in _pending(cdir))
-            if not stopping["flag"] and len(_pending(cdir)) > locked:
-                spawn(k)
-    pend = _pending(cdir)
-    if stopping["flag"] and pend:
-        event(cdir, "run_stopped", f"pending={len(pend)}")
-        return RC_STOPPED
-    if pend:
-        event(cdir, "run_incomplete", f"pending={len(pend)}")
-        return RC_ERROR
-    open(os.path.join(cdir, "COMPLETE"), "w").write(_now() + "\n")
-    event(cdir, "campaign_complete", "")
-    return RC_COMPLETE
+    def request_stop(why):
+        if not stopping["flag"]:
+            stopping.update(flag=True, why=why)
+            for p in procs.values():
+                if p.poll() is None:
+                    p.send_signal(signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, lambda *_: request_stop("signal"))
+    signal.signal(signal.SIGINT, lambda *_: request_stop("signal"))
+    try:
+        while True:
+            open(hb, "w").close()
+            if os.path.exists(stop_file):
+                request_stop("stop_file")
+            if max_wall_s and time.monotonic() - t0 >= max_wall_s:
+                request_stop("max_wall")
+            for k, p in list(procs.items()):
+                rc = p.poll()
+                if rc is None:
+                    continue
+                del procs[k]
+                if rc != 0 and not stopping["flag"]:       # killed (e.g. OOM) or crashed: blame its lock
+                    for row in load_manifest(cdir):
+                        lk = os.path.join(tdir_of(cdir, row["traj_id"]), "lock")
+                        if os.path.exists(lk) and f"slot={k} " in open(lk).read():
+                            record_failure(cdir, row["traj_id"], f"worker slot {k} exited with {rc}")
+                            _unlock(tdir_of(cdir, row["traj_id"]))
+                    event(cdir, "slot_died", f"slot={k} rc={rc}")
+            if stopping["flag"]:
+                if not procs:
+                    break
+            else:
+                pend = _pending(cdir)
+                free = len(pend) - _locked(cdir, pend)
+                while free > 0 and len(procs) < slots:
+                    spawn(min(set(range(slots)) - set(procs))); free -= 1
+                if not procs and not follow:
+                    break                                # done, or rows locked by a foreign process
+                if not procs and not pend:
+                    idle_since = idle_since or time.monotonic()
+                    if idle_exit_s and time.monotonic() - idle_since >= idle_exit_s:
+                        event(cdir, "run_idle_exit", f"idle {idle_exit_s:.0f}s")
+                        return RC_IDLE
+                elif procs:
+                    idle_since = None
+            time.sleep(poll_s if follow else 1.0)
+        pend = _pending(cdir)
+        if stopping["flag"]:
+            event(cdir, "run_stopped", f"why={stopping['why']} pending={len(pend)}")
+            return RC_STOPPED
+        if pend:
+            event(cdir, "run_incomplete", f"pending={len(pend)}")
+            return RC_ERROR
+        open(os.path.join(cdir, "COMPLETE"), "w").write(_now() + "\n")
+        event(cdir, "campaign_complete", "")
+        return RC_COMPLETE
+    finally:
+        for name in ("worker.json", "STOP"):
+            try:
+                os.remove(os.path.join(cdir, name))
+            except FileNotFoundError:
+                pass
 
 
 def status(cdir):
@@ -355,6 +498,7 @@ def status(cdir):
         m = ck.read_meta(cp) if cp else {}
         state = "DONE" if os.path.exists(os.path.join(td, "DONE")) else \
                 "FAILED" if os.path.exists(os.path.join(td, "FAILED")) else \
+                "REVOKED" if is_revoked(td) else \
                 "running" if os.path.exists(os.path.join(td, "lock")) else "pending"
         out.append((row["traj_id"], state, m.get("step", 0), m.get("nsteps", "?"), _fail_count(td)))
     return out
@@ -370,6 +514,8 @@ def main(argv=None):
     a.add_argument("--temperature", type=float, default=300.0); a.add_argument("--seed", type=int, default=0)
     r = sub.add_parser("run"); r.add_argument("dir"); r.add_argument("--slots", type=int, default=12)
     r.add_argument("--threads", type=int, default=1); r.add_argument("--ckpt-wall", type=float, default=300.0)
+    r.add_argument("--follow", action="store_true"); r.add_argument("--idle-exit", type=float, default=1800.0)
+    r.add_argument("--max-wall", type=float, default=0.0)
     s = sub.add_parser("slot"); s.add_argument("dir"); s.add_argument("--slot", type=int, required=True)
     s.add_argument("--ckpt-wall", type=float, default=300.0)
     t = sub.add_parser("status"); t.add_argument("dir")
@@ -379,7 +525,8 @@ def main(argv=None):
                       t_fs=o.t_fs, tol=o.tol, temperature=o.temperature, seed=o.seed)
         return 0
     if o.cmd == "run":
-        return run_main(o.dir, o.slots, o.threads, o.ckpt_wall)
+        return run_main(o.dir, o.slots, o.threads, o.ckpt_wall, follow=o.follow, idle_exit_s=o.idle_exit,
+                        max_wall_s=o.max_wall)
     if o.cmd == "slot":
         return slot_main(os.path.abspath(o.dir), o.slot, o.ckpt_wall)
     for row in status(o.dir):
