@@ -31,6 +31,8 @@ def test_shell_scripts_parse():
             if f.endswith(".sh"):
                 r = subprocess.run(["bash", "-n", os.path.join(dd, f)], capture_output=True, text=True)
                 assert r.returncode == 0, (f, r.stderr)
+            if f.endswith(".py"):
+                compile(open(os.path.join(dd, f)).read(), f, "exec")
 
 
 STUB = r"""#!/bin/bash
@@ -74,3 +76,21 @@ def test_deploy_flow_with_stub_gcloud(tmp_path):
     src = (tmp_path / "bdrt-restarter-src" / "main.py").read_text()
     assert src == open(os.path.join(RS, "main.py")).read()
     assert "last decision: 2026-12-01T00:00:00Z disabled" in r.stdout
+
+
+def test_shutdown_uploader_selects_changed_files(tmp_path, monkeypatch):
+    import importlib.util
+    import time as _t
+    runs = tmp_path / "runs"; (runs / "c" / "traj" / "t0").mkdir(parents=True)
+    for rel in ["events.csv", "c/events.csv", "c/traj/t0/obs.h5", "c/traj/t0/ckpt.h5", "c/traj/t0/lock",
+                "c/traj/t0/ckpt.h5.tmp", "old.txt"]:
+        (runs / rel).write_text("x")
+    old = _t.time() - 3600
+    os.utime(runs / "old.txt", (old, old))
+    (runs / ".last_sync").write_text(""); os.utime(runs / ".last_sync", (old + 60, old + 60))
+    monkeypatch.setenv("RUNS_DIR", str(runs)); monkeypatch.setenv("BUCKET", "b")
+    spec = importlib.util.spec_from_file_location("upl", os.path.join(ROOT, "scripts/gcp/vm/bdrt-upload.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    got = [os.path.relpath(p, runs) for p in m.changed_files(os.path.getmtime(runs / ".last_sync") - 1)]
+    assert got[:2] == ["c/events.csv", "events.csv"] and got[-1] == "c/traj/t0/obs.h5"
+    assert set(got) == {"events.csv", "c/events.csv", "c/traj/t0/obs.h5", "c/traj/t0/ckpt.h5"}

@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 install -d -m 755 /opt/bdrt /etc/bdrt
-install -m 755 "$HERE"/bdrt-*.sh /opt/bdrt/
+install -m 755 "$HERE"/bdrt-*.sh "$HERE"/bdrt-upload.py /opt/bdrt/
 install -m 644 "$HERE"/*.service "$HERE"/*.timer /etc/systemd/system/
 [ -f /etc/bdrt/bdrt.env ] || install -m 644 "$HERE/bdrt.env.example" /etc/bdrt/bdrt.env
 rm -f /etc/systemd/system/bdrt-failed.service
