@@ -16,7 +16,7 @@ Commands (each prints exactly one line ``BDRT-JSON:{...}`` on stdout, last)::
     append C TARBALL                      add rows + init files from a coordinator batch (idempotent)
     revoke C TID...                       take back rows that have not started (lock-protected)
     pack C OUT TID... [--with-ckpt]       tar.gz of finished trajectories + sha256 of every member
-    ack C TID... [--purge-ckpt] [--rm F]  mark rows HARVESTED, optionally delete checkpoints / F
+    ack C TID... [--purge-ckpt] [--rm F]  mark rows HARVESTED; delete checkpoints / tarball F made by pack
     start-worker C --slots N --threads T [--idle-exit S] [--max-wall S] [--ckpt-wall S]
     stop-worker C                         ask the worker to checkpoint and exit (STOP file)
 
@@ -281,6 +281,8 @@ def cmd_pack(root, camp, out, tids, with_ckpt=False):
             files["events.csv"] = _sha256(ev)
             tf.add(ev, arcname="events.csv")
     os.replace(tmp, out)
+    with open(os.path.join(root, "packed.list"), "a") as f:   # ack --rm may delete only these
+        f.write(os.path.realpath(out) + "\n")
     return {"out": out, "files": files, "tar_sha256": _sha256(out), "bytes": os.path.getsize(out)}
 
 
@@ -298,12 +300,19 @@ def cmd_ack(root, camp, tids, purge_ckpt=False, rm=()):
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(os.path.join(td, fn))
         done.append(tid)
-    xfer = os.path.realpath(os.path.join(root, "xfer"))
     removed = []
-    for f in rm:                                          # only files inside <root>/xfer
-        rp = os.path.realpath(f)
-        if os.path.dirname(rp) == xfer and os.path.isfile(rp):
-            os.remove(rp); removed.append(f)
+    if rm:                                                # only tarballs written by ``pack``
+        lst = os.path.join(root, "packed.list")
+        packed = set(open(lst).read().split("\n")) - {""} if os.path.exists(lst) else set()
+        for f in rm:
+            rp = os.path.realpath(f)
+            if rp in packed:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(rp)
+                packed.discard(rp); removed.append(f)
+        with open(lst + ".tmp", "w") as fh:
+            fh.write("".join(x + "\n" for x in sorted(packed)))
+        os.replace(lst + ".tmp", lst)
     return {"acked": done, "removed": removed}
 
 

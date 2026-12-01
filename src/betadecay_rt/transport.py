@@ -131,14 +131,25 @@ class ClaudeTransport:
             raise TransportError(f"upload failed: {type(e).__name__}: {e}") from e
 
     def get(self, remote, local):
+        """Downloads land under ``hpc/scp-<id>/<requested path>`` in the workspace; the reply's
+        ``local_path`` names it, and the file is moved from there to ``local``."""
         try:
-            self.c.download(remote, self._rel(local), intent=f"{self.label}: download results")
+            d = self.c.download(remote, self._rel(local), intent=f"{self.label}: download results")
         except TransportError:
             raise
         except Exception as e:
             raise TransportError(f"download failed: {type(e).__name__}: {e}") from e
+        lp = d.get("local_path") if isinstance(d, dict) else None
+        if lp:
+            src = lp if os.path.isabs(lp) else os.path.join(self.workspace, lp)
+            if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(local):
+                os.makedirs(os.path.dirname(os.path.abspath(local)), exist_ok=True)
+                shutil.move(src, local)
+                top = os.path.relpath(src, self.workspace).split(os.sep)
+                if len(top) > 2 and top[0] == "hpc" and top[1].startswith("scp-"):
+                    shutil.rmtree(os.path.join(self.workspace, top[0], top[1]), ignore_errors=True)
         if not os.path.exists(local):
-            raise TransportError(f"download of {remote} did not land at {local}")
+            raise TransportError(f"download of {remote} did not land at {local} (reply {d})")
 
 
 def make_transport(site, compute_factory=None):

@@ -352,16 +352,24 @@ class Coordinator:
         args = ["pack", self.campaign, remote, *tids] + (["--with-ckpt"] if self.cfg["harvest_ckpt"] else [])
         info = self.agent(name, *args, timeout=600)
         local = os.path.join(self.home, "xfer", os.path.basename(remote))
-        self.transport(name).get(remote, local)
-        if _sha256(local) != info["tar_sha256"]:
-            raise AgentError(f"{name}: harvest tarball checksum mismatch ({local})")
         tmp = local + ".d"
-        shutil.rmtree(tmp, ignore_errors=True)
-        with tarfile.open(local, "r:gz") as tf:
-            tf.extractall(tmp, filter="data")
-        for arc, sha in info["files"].items():
-            if _sha256(os.path.join(tmp, arc)) != sha:
-                raise AgentError(f"{name}: checksum mismatch for {arc}")
+        try:
+            self.transport(name).get(remote, local)
+            if _sha256(local) != info["tar_sha256"]:
+                raise AgentError(f"{name}: harvest tarball checksum mismatch ({local})")
+            shutil.rmtree(tmp, ignore_errors=True)
+            with tarfile.open(local, "r:gz") as tf:
+                tf.extractall(tmp, filter="data")
+            for arc, sha in info["files"].items():
+                if _sha256(os.path.join(tmp, arc)) != sha:
+                    raise AgentError(f"{name}: checksum mismatch for {arc}")
+        except Exception:                                 # leave nothing behind; retried next sync
+            shutil.rmtree(tmp, ignore_errors=True)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(local)
+            with contextlib.suppress(TransportError, AgentError):
+                self.agent(name, "ack", self.campaign, "--rm", remote)
+            raise
         base = os.path.join(self.home, "results", "_dup", name) if dup else os.path.join(self.home, "results")
         got = []
         for tid in tids:

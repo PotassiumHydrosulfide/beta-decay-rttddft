@@ -415,8 +415,12 @@ class _FakeCompute:
         shutil.copyfile(os.path.join(self.ws, local), remote)
 
     def download(self, remote, local=None, intent=None):
+        """Like the real ssh handle: lands under hpc/scp-<id>/<local> and reports local_path."""
         assert not os.path.isabs(local) and remote.startswith(self.jail)
-        shutil.copyfile(remote, os.path.join(self.ws, local))
+        lp = os.path.join("hpc", f"scp-{time.time_ns()}", local)
+        os.makedirs(os.path.join(self.ws, os.path.dirname(lp)), exist_ok=True)
+        shutil.copyfile(remote, os.path.join(self.ws, lp))
+        return {"local_path": lp, "bytes": os.path.getsize(remote)}
 
 
 def test_ssh_and_claude_transports_full_cycle(tmp_path, monkeypatch):
@@ -452,3 +456,10 @@ slots = 1
     s = c.sync()
     assert s["states"] == {"harvested": 4}
     assert all(i.startswith("bdrt coordinator") for i in fake.calls)
+    assert not os.listdir(tmp_path / "hpc")                    # landing dirs cleaned up
+    assert not os.listdir(os.path.join(jail, "bdrt-xfer"))     # server-side tarballs removed
+    assert not [f for f in os.listdir(os.path.join(home, "xfer")) if f.endswith(".tar.gz")]
+    # ack --rm refuses files that pack did not write
+    victim = tmp_path / "keep.txt"; victim.write_text("x")
+    assert siteagent.cmd_ack(str(tmp_path / "CS"), "e2e", [], rm=[str(victim)])["removed"] == []
+    assert victim.exists()
