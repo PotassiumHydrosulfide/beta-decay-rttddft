@@ -23,11 +23,29 @@
 * Spot 선점 시 종료 유예는 최대 30 s(best effort): 워커 15 s, 최종 업로드 12 s. 시간이 모자라도
   디스크는 STOP 상태에서 보존되므로 다음 부팅에서 이어 간다.
 
-## 일상 운영 (로컬 PC, `export BDRT_INSTANCE=<VM 이름>`)
+## 재시작 함수 배포 (1회, Cloud Shell)
+`scripts/gcp/restarter/deploy.sh`는 함수 소스(`main.py`, `requirements.txt`)와 `bdrt-ctl.sh`를 안에 담은
+단일 파일이다(내용 일치는 `tests/test_gcp_scripts.py`가 확인).
+
+1. console.cloud.google.com에서 프로젝트를 고르고 Cloud Shell을 연다.
+2. Cloud Shell 메뉴(⋮) → **Upload** → 로컬의 `scripts/gcp/restarter/deploy.sh`.
+3. 실행:
+   ```bash
+   bash deploy.sh <VM 이름>      # 존에 VM이 하나면 이름 생략 가능
+   ```
+   0 사전 점검 → 1 API 활성화 → 2 서비스 계정 → 3 최소 권한 → 4 소스 → 5 함수 배포(2–4분)
+   → 6 스케줄러 → 7 `~/bdrt-ctl.sh` 설치 → 8 1회 시험 호출(플래그가 없으면 `disabled`가 정상).
+   중간에 실패하면 그대로 다시 실행하면 된다(멱등).
+
+권한: `bdrt-restarter` 서비스 계정은 이 VM의 `instances.get/start`(사용자 정의 역할, VM 단위 바인딩)와
+버킷 읽기만 가진다. `start`가 권한 오류로 실패하면 로그의 누락 권한을 `bdrtInstanceStarter`에 추가.
+
+## 일상 운영 (Cloud Shell: `~/bdrt-ctl.sh`, 로컬: `BDRT_INSTANCE=… BDRT_ZONE=us-central1-b BDRT_BUCKET=computation-project-bdrt scripts/gcp/restarter/bdrt-ctl.sh`)
 ```bash
-scripts/gcp/restarter/bdrt-ctl.sh status    # 플래그, VM 상태, 함수 로그, 최근 이벤트
-scripts/gcp/restarter/bdrt-ctl.sh enable    # 자동 재시작 허용 (캠페인 시작 전에)
-scripts/gcp/restarter/bdrt-ctl.sh stop      # 플래그 해제 + VM 정지 (수동 정지는 항상 이걸로)
+~/bdrt-ctl.sh status    # 플래그, VM 상태, 함수의 최근 판단, VM 이벤트
+~/bdrt-ctl.sh enable    # 자동 재시작 허용 (캠페인 시작 전에)
+~/bdrt-ctl.sh stop      # 플래그 해제 + VM 정지 (수동 정지는 항상 이걸로)
+~/bdrt-ctl.sh start     # VM 1회 시작 (자동 재시작은 켜지 않음)
 ```
 수동으로 VM을 끌 때 플래그를 먼저 지우지 않으면 5분 안에 함수가 다시 켠다.
 
@@ -40,13 +58,4 @@ sudo sed -i "s#^CAMPAIGN_DIR=.*#CAMPAIGN_DIR=$HOME/bdrt-runs/<name>#" /etc/bdrt/
 sudo systemctl restart bdrt-worker
 .venv/bin/python -m betadecay_rt.campaign status ~/bdrt-runs/<name>
 ```
-그 다음 로컬에서 `bdrt-ctl.sh enable`.
-
-## 재시작 함수 배포 (1회, 로컬 PC)
-```bash
-scripts/gcp/restarter/deploy.sh <VM 이름>
-gcloud scheduler jobs run bdrt-restarter --location=us-central1   # 즉시 1회 실행
-gcloud functions logs read bdrt-restarter --gen2 --region=us-central1 --limit=10
-```
-권한: `bdrt-restarter` 서비스 계정은 이 VM의 `instances.get/start`(사용자 정의 역할, VM 단위 바인딩)와
-버킷 읽기만 가진다. `start`가 권한 오류로 실패하면 로그의 누락 권한을 `bdrtInstanceStarter`에 추가.
+그 다음 `~/bdrt-ctl.sh enable`.
