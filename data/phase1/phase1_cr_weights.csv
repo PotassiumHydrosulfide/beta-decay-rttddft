@@ -1,0 +1,5 @@
+system,method,n_samples,w0_KS,w0_FCI,n_channels_mean,mom_fallbacks
+H2T+,hf,100,0.6254,0.5986,5.7100,7
+H2T+,pbe0,100,0.6469,0.5986,5.0600,0
+HT,hf,100,0.6034,0.5759,6.8500,1
+HT,pbe0,100,0.6213,0.5759,6.2500,0
