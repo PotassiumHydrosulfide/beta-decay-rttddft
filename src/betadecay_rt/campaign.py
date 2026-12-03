@@ -276,11 +276,18 @@ def run_trajectory(cdir, row, should_stop=lambda: False, ckpt_wall_s=300.0, max_
         _obs_truncate(obspath, int(meta["n_obs"]))
         event(cdir, "traj_resume", f"{tid} step={step}/{nsteps}")
     else:
-        hp = Hamiltonian(pair.parent, xc=xc, df=df, restricted=restricted, max_memory=max_memory)
-        hp.mf.kernel()
-        if not hp.mf.converged:
-            raise RuntimeError("parent SCF did not converge")
-        st = state_from_mos(hd, hp.mf.mo_coeff, hp.mf.mo_occ)
+        if "mo_coeff" in init.files:
+            # channel-resolved start (betadecay_rt.channels): daughter-basis MOs + occupations
+            mo, occ = init["mo_coeff"], init["mo_occ"]
+            if restricted != (np.ndim(occ) == 1):
+                raise ValueError("init mo_occ shape does not match the manifest 'restricted' flag")
+            st = state_from_mos(hd, mo, occ)
+        else:
+            hp = Hamiltonian(pair.parent, xc=xc, df=df, restricted=restricted, max_memory=max_memory)
+            hp.mf.kernel()
+            if not hp.mf.converged:
+                raise RuntimeError("parent SCF did not converge")
+            st = state_from_mos(hd, hp.mf.mo_coeff, hp.mf.mo_occ)
         run = EhrenfestRun(hd, st, pair.daughter.atom_coords(), init["vel"], pair.masses_daughter, dt,
                            n_e=n_e, grid_response=bool(int(row["grid_response"])), method=row["method"],
                            tol=float(row.get("tol") or 1e-7), U=U)

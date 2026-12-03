@@ -232,11 +232,12 @@ def propagate_A(grid: CIGrid, t_end: float, dt: float = 0.1, recoil: float = 0.0
 
 # ----------------------------------------------------------------------------- B: FCI-Ehrenfest
 def propagate_B(grid: CIGrid, R0, P0, t_end: float, dt: float = 0.05, every: int = 20,
-                R_cut: float = 6.0):
+                R_cut: float = 6.0, c0=None):
     """Batched FCI-Ehrenfest trajectories on the splined daughter H(R).
 
     ``R0``, ``P0``: (ntraj,) initial R and conjugate momentum (P = mu q', the quantum momentum
-    -i d/dR, unchanged by the T -> 3He mass change). Electrons start in c_p(R0).
+    -i d/dR, unchanged by the T -> 3He mass change). Electrons start in c_p(R0), or in ``c0``
+    ((ntraj, n), Löwdin-pair basis) if given (channel-resolved starts).
     Strang splitting kick/drift/exact-electrons/drift/kick, energy E = c^+Hc + P^2/(2 mu_d).
     Beyond the grid the CI matrix is frozen at its end value (zero force).
     """
@@ -247,7 +248,7 @@ def propagate_B(grid: CIGrid, R0, P0, t_end: float, dt: float = 0.05, every: int
     cp_sp = CubicSpline(grid.R, grid.cp, axis=0)
     R = np.array(R0, dtype=float)
     P = np.array(P0, dtype=float)
-    c = cp_sp(R).astype(np.complex128)
+    c = (cp_sp(R) if c0 is None else np.asarray(c0)).astype(np.complex128)
     c /= np.linalg.norm(c, axis=1)[:, None]
     mu = m.mu_d
 
