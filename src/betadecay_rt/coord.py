@@ -65,6 +65,7 @@ from .transport import TransportError, make_transport
 
 AU_PER_FS = 41.341373335
 PREFIX = "BDRT-JSON:"
+HARVEST_BATCH = 150        # trajectories per pack/transfer
 ZPREFIX = "BDRT-JSONZ:"   # zlib + base64 reply (siteagent._out, long status tables)
 LEDGER_FIELDS = ["traj_id", "site", "state", "step", "nsteps", "cost_h", "mem_mb", "updated", "note"]
 SITE_FIELDS = ["site", "reachable", "last_ok", "last_try", "numerics_key", "worker_alive",
@@ -213,12 +214,15 @@ class Coordinator:
         line = next((ln for ln in reversed(r.stdout.splitlines()) if ln.startswith((PREFIX, ZPREFIX))), None)
         if line is None:
             raise AgentError(f"{name} {args[0]}: no agent reply (rc={r.rc}): {(r.stderr or r.stdout)[-500:]}")
-        if line.startswith(ZPREFIX):
-            import base64
-            import zlib
-            msg = json.loads(zlib.decompress(base64.b64decode(line[len(ZPREFIX):])).decode())
-        else:
-            msg = json.loads(line[len(PREFIX):])
+        try:
+            if line.startswith(ZPREFIX):
+                import base64
+                import zlib
+                msg = json.loads(zlib.decompress(base64.b64decode(line[len(ZPREFIX):])).decode())
+            else:
+                msg = json.loads(line[len(PREFIX):])
+        except (ValueError, __import__("zlib").error) as e:   # truncated reply (base64, JSON, zlib)
+            raise AgentError(f"{name} {args[0]}: unreadable agent reply ({len(line)} chars): {e}") from e
         if not msg.get("ok"):
             raise AgentError(f"{name} {args[0]}: {msg.get('error')}")
         return msg["result"]
@@ -583,10 +587,13 @@ class Coordinator:
                     mine = [t for t in self.order if led[t]["site"] == name and led[t]["state"] in ("done", "failed")]
                     theirs = [t for s, t in dups if s == name]
                     for tids, dup in ((mine, False), (theirs, True)):
-                        try:
-                            self.harvest(name, tids, led, dup=dup)
-                        except (TransportError, AgentError) as e:
-                            self.log(f"[{name}] harvest failed (will retry): {e}")
+                        # batches keep the pack reply (per-file sha256) under the remote stdout cap
+                        for b in range(0, len(tids), HARVEST_BATCH):
+                            try:
+                                self.harvest(name, tids[b:b + HARVEST_BATCH], led, dup=dup)
+                            except (TransportError, AgentError) as e:
+                                self.log(f"[{name}] harvest failed (will retry): {e}")
+                                break
             r2, moves, assign = self.plan(led, status, sstate, abandon)
             for k, v in r2.items():
                 revokes.setdefault(k, []).extend(v)
