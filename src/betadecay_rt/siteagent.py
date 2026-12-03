@@ -46,8 +46,19 @@ PACK_FILES = ("obs.h5", "DONE", "FAILED", "errors.log", "fingerprint.json", "fin
               "fail_count")
 
 
+ZPREFIX = "BDRT-JSONZ:"
+OUT_MAX = 48000          # remote command stdout is capped (~64 KB on the claude transport)
+
+
 def _out(obj):
-    sys.stdout.write(PREFIX + json.dumps(obj, separators=(",", ":")) + "\n")
+    txt = json.dumps(obj, separators=(",", ":"))
+    if len(txt) > OUT_MAX:   # long status tables: zlib + base64 (row ids compress ~10x)
+        import base64
+        import zlib
+        txt = base64.b64encode(zlib.compress(txt.encode(), 9)).decode()
+        sys.stdout.write(ZPREFIX + txt + "\n")
+    else:
+        sys.stdout.write(PREFIX + txt + "\n")
     sys.stdout.flush()
 
 

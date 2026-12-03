@@ -65,6 +65,7 @@ from .transport import TransportError, make_transport
 
 AU_PER_FS = 41.341373335
 PREFIX = "BDRT-JSON:"
+ZPREFIX = "BDRT-JSONZ:"   # zlib + base64 reply (siteagent._out, long status tables)
 LEDGER_FIELDS = ["traj_id", "site", "state", "step", "nsteps", "cost_h", "mem_mb", "updated", "note"]
 SITE_FIELDS = ["site", "reachable", "last_ok", "last_try", "numerics_key", "worker_alive",
                "heartbeat_age_s", "disk_free_gb", "error"]
@@ -209,10 +210,15 @@ class Coordinator:
     def agent(self, name, *args, timeout=120):
         site = self.sites[name]
         r = self.transport(name).run(site.agent_cmd(*args), timeout=timeout)
-        line = next((ln for ln in reversed(r.stdout.splitlines()) if ln.startswith(PREFIX)), None)
+        line = next((ln for ln in reversed(r.stdout.splitlines()) if ln.startswith((PREFIX, ZPREFIX))), None)
         if line is None:
             raise AgentError(f"{name} {args[0]}: no agent reply (rc={r.rc}): {(r.stderr or r.stdout)[-500:]}")
-        msg = json.loads(line[len(PREFIX):])
+        if line.startswith(ZPREFIX):
+            import base64
+            import zlib
+            msg = json.loads(zlib.decompress(base64.b64decode(line[len(ZPREFIX):])).decode())
+        else:
+            msg = json.loads(line[len(PREFIX):])
         if not msg.get("ok"):
             raise AgentError(f"{name} {args[0]}: {msg.get('error')}")
         return msg["result"]
