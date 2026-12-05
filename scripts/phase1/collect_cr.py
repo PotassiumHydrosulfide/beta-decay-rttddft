@@ -1,6 +1,6 @@
 """Collect a harvested channel-resolved campaign (coordinator home) into one npz.
 
-    python scripts/phase1/collect_cr.py <coord_home> <out.npz>
+    python scripts/phase1/collect_cr.py <coord_home> <out.npz> [group_substring]
 
 Per group: R(t) on the 1D coordinate, Löwdin charge on 3He, energy drift, sample index k,
 channel label/index, sudden weight w and per-sample renormalised weight wt = w / sum_c w (over
@@ -16,11 +16,13 @@ import h5py
 import numpy as np
 
 
-def main(home, out):
+def main(home, out, group_filter=None):
     with open(os.path.join(home, "master", "manifest.csv"), newline="") as f:
         rows = list(csv.DictReader(f))
     by = {}
     for r in rows:
+        if group_filter and group_filter not in r["group"]:
+            continue
         tid = r["traj_id"]
         k = int(tid.split("_")[-2])
         by.setdefault((r["group"], k), []).append(r)
@@ -67,4 +69,4 @@ def main(home, out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
