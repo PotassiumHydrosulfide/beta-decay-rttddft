@@ -89,7 +89,7 @@ def run_geom(sysname, k, schemes, sizes):
     mfd = scf.RHF(pair.daughter); mfd.conv_tol = 1e-10; mfd.verbose = 0; mfd.kernel()
     S = pair.parent.intor("int1e_ovlp")
     nocc = int((mfp.mo_occ > 0).sum())
-    w_hf = float(np.linalg.det(mfd.mo_coeff[:, :nocc].T @ S @ mfp.mo_coeff[:, :nocc]) ** 2)
+    w_hf = float(np.linalg.det(mfd.mo_coeff[:, :nocc].T @ S @ mfp.mo_coeff[:, :nocc]) ** 4)   # alpha x beta, squared
     rows = []
     for scheme in schemes:
         mo, _ = orbitals(mfp, mfd, ncore, scheme)
