@@ -7,3 +7,7 @@ __pycache__/
 data/phase1/AB_*.npz
 data/phase1/FSSH_*.npz
 data/phase1/CD_*.npz
+
+# Phase 2.0 trajectory reductions (kept as artifacts, not in git)
+data/phase2/CR_aug.npz
+data/phase2/F4_heO.npz

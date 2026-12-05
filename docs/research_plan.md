@@ -1,6 +1,6 @@
 # 다전자 분자에서 삼중수소 β 붕괴 직후의 비단열 동역학: RT-TDDFT/Ehrenfest 연구 계획
 
-작성: 2026-11-30 · **개정 4: 2026-12-01** (Phase 0 완료, GCP 실행 체계 구축, GPU 실험 취소를 반영한 전면 재정리) · 상태 갱신 2026-12-02 (Phase 1 완료)
+작성: 2026-11-30 · **개정 4: 2026-12-01** (Phase 0 완료, GCP 실행 체계 구축, GPU 실험 취소를 반영한 전면 재정리) · 상태 갱신 2026-12-02 (Phase 1 완료) · **개정 5: 2026-12-05** (Phase 2.0 사전 점검 반영, Phase 2 생산 설계)
 작업 폴더: `~/projects/beta-decay-rttddft` · 선행 프로젝트: `~/projects/beta-decay` (읽기 전용)
 
 ---
@@ -13,7 +13,10 @@
 | 원격 실행 체계 (GCP) | ✓ 완료 (12-01) | Spot VM `gcp-n4a` + 체크포인트 캠페인 + 자동 재시작, 선점 모의 시험 통과. VM은 꺼져 있음 |
 | 생산용 초기조건 (Wigner·반동 샘플링) | ✓ 구현 (12-01) | `sampling.py`: 1D 정확 Wigner, 조화 Wigner(ZPE/열), β 스펙트럼 + β–ν̄ 반동. 다원자 생산 캠페인 연결은 Phase 2에서 |
 | Phase 1 (HT·H₂T⁺ 근사 계층) | ✓ 완료 (12-02) | `docs/phase1_report.md`. 2 fs까지 모든 방법 일치(≤0.09 bohr), 그 뒤 Ehrenfest는 결합 채널(~60 %)을 잃음. FSSH는 정확. **Phase 2 방법 결정 필요** |
-| Phase 2–4 생산 계산 | 대기 | §6 핵심 설계. Phase 1 결과로 분지 처리 방법(채널 분해 초기화 등)을 먼저 정한다 |
+| Phase 1 후속: 채널 분해 초기화 | ✓ 완료 (12-04) | `docs/phase1_cr_report.md`. CR-TDDFT가 이봉 분포 복원, 남은 오차는 KS 채널 가중치(+0.04–0.05) |
+| Phase 2.0 사전 점검 (F1–F5) | ✓ 완료 (12-05) | `docs/phase2pre_report.md`. 층화 CR, 정확 채널 표집, 상관 w₀(CASCI) 보정 −0.05, UKS 비용 4.7배 |
+| Phase 2 생산 | 설계 결정 대기 | §5 Phase 2 rev 5. 설계 B(들뜬 채널 20 fs) ≈ 15,100 GCP 슬롯·시간 |
+| Phase 3–4 | 대기 | §6 |
 | OCI 서버 | 제안 단계 | 30일 시한 → Phase 2 설정 동결 후 가입 |
 | GPU (RX 9070 XT) | **취소** (12-01) | FP64 1:32, GPU4PySCF HIP 미성숙. 관련 스크립트 삭제(이력은 git 258deba) |
 | Octopus | 보류 | conda-forge 미제공, 소스 빌드 필요. Phase 3 교차검증에만 필요 |
@@ -152,6 +155,16 @@ M_A R̈_A = −∂E/∂R_A (Hellmann–Feynman + Pulay + B 관련 항)
 - 2.4 BO-AIMD(daughter 바닥 PES)와 비교 → 전자 비평형의 효과.
 - 선결 조건: 실험 조각 분포 원문(Snell/Wexler 1950년대, HT·CH₃T) 확보.
 
+#### Phase 2 생산 설계 rev 5 (2026-12-05, Phase 2.0 결과 반영)
+
+`docs/phase2pre_report.md`의 결과를 반영해 위 2.2–2.3을 다음으로 바꾼다.
+- **초기화**: 층화 채널 분해로 한다. 기하마다 바닥 채널(RKS, 가중치 W₀)과 들뜬 채널 1개(BS-UKS, `channels.sample_excited`로 컷오프 없이 정확 표집)를 돌린다. 연속체 유사 채널(ε > 0)은 빼고 가중치를 기록한다. 채널 행렬식은 frozen이고, daughter 일중항 RKS를 기준으로 한다.
+- **앙상블**: 0 K Wigner와 사건별 반동을 쓴다. 기하 수는 HTO·CH₃T가 PBE0 50, CAM-B3LYP 15이고, C₂H₅T는 PBE0 25다. 바닥 채널은 50 fs까지 전파한다.
+- **들뜬 채널 전파 시간**: 설계 B(20 fs)를 권장한다. 첫 회수 때 들뜬 채널 10개를 50 fs까지 돌려 운명이 20 fs 이후에 바뀌지 않는지 확인한다.
+- **분지비 보고**: KS 가중치 결과와 혼합 궤도 CASCI 기하별 w₀로 다시 가중한 결과를 함께 낸다(PBE0 보정 −0.05).
+- **전하 분석**: Hirshfeld와 쌍극자를 기본으로 하고, Löwdin은 union 기저에서 He 전하를 음수로 준다.
+- 2.4 BO-AIMD 비교는 유지한다.
+
 ### Phase 3: 이온화와 Ehrenfest 너머 (선택)
 
 - 3a **Shake-off**: PySCF + CAP로 이온화 확률과 그 뒤의 Coulomb 폭발 경로(HTO, CH₃T, 각 50 궤적 × 20 fs). OCI에 배정.
@@ -207,6 +220,8 @@ M_A R̈_A = −∂E/∂R_A (Hellmann–Feynman + Pulay + B 관련 항)
 
 배정 합계: **GCP 45.1 로컬일 ≈ 55 VM일** (75일 중 약 20일은 선점·재시작 지연과 Phase 1 초과분 여유), **OCI 20.7 로컬일** (+ 선택 6.5), 로컬 5.5일 + FCI-Ehrenfest·CuT 정적 계산. 1.7–1.8의 비용 절감이 성공하면 여유분을 궤적 수 증가(통계 오차 감소)에 쓴다.
 
+**개정 5 비용(2026-12-05, 실측 단가)**: Phase 2 층화 설계를 GCP 슬롯·시간으로 다시 계산했다. 설계 A(두 채널 50 fs)는 29,920 h, 설계 B(들뜬 채널 20 fs)는 15,117 h다. 위 핵심 설계를 같은 단가로 계산하면 17,810 h다. 설계 B의 일수는 GCP 12슬롯만 쓰면 58일, AWS 4대를 더하면 42일, 로컬 6코어까지 더하면 26일이다(효율 90 %). 상세는 `data/phase2/phase2pre_phase2_cost_revised.csv`에 있다. 비용의 가장 큰 변수는 UKS Fock 빌드 비용(RKS의 4.7배)이다.
+
 ### 6.3 일정 (목표)
 
 | 기간 | 로컬 | GCP | OCI |
@@ -239,13 +254,12 @@ GCP 체험 크레딧이 2월 중순 전에 만료되면 Phase 4 CuT를 로컬이
 
 ## 8. 바로 할 일
 
-1. `betadecay_rt.sampling`: 조화 Wigner(ZPE) + 반동(결정론적 ±, β 스펙트럼 + β–ν̄ 각상관) 구현과 테스트. `campaign init`에 연결.
-2. 선행 `electronic.py`, `nuclear.py`, `ht_631g.npz`, `h2t_631g*.npz`를 `legacy/`로 복사(sha256 대조) → 정확 파속(A) 재현 테스트 → FCI-Ehrenfest(B).
-3. Phase 1 앙상블 실행(로컬) 및 B–C–D 비교. 결과로 생산 설정 동결.
-4. 시간 대칭 4차 전파자 시험(병행).
-5. Snell/Wexler 실험 원문 확보.
-6. 사용자 확인 사항: (a) §6 핵심 설계 범위 승인, (b) GCP 체험 크레딧 만료일, (c) OCI 가입 시점(설정 동결 후), (d) 장시간 로컬 실행 가능 여부.
-7. 생산 전 `/etc/bdrt/bdrt.env`를 SLOTS=12, THREADS=1, CKPT_WALL_S=300으로 확인.
+1. 사용자 결정: 설계 A 대 B(들뜬 채널 전파 시간), 기하 수, CAM 부분집합 크기, 사이트(GCP·AWS·로컬, OCI 가입 시점).
+2. UKS Fock 비용 줄이기 시험: K[Re P]와 K[Im P]를 한 번의 RI 호출로 합친다. 성공하면 설계 A 비용이 크게 줄어든다.
+3. `make_p2_campaign.py`로 HTO 생산 캠페인을 만든다(정확 표집, 반동). 첫 회수 때 들뜬 채널 20 fs 검증과 계 크기별 사이트 speed 보정을 한다.
+4. Hirshfeld 전하를 관측량에 추가한다.
+5. 몇 주 동안 이어지는 캠페인의 coordinator 동기화 위치(이 샌드박스 대 원격 상시 노드)를 정한다.
+6. Snell/Wexler 원문을 확보하면 HT·CH₃T 조각 분포를 대조한다.
 
 ---
 
