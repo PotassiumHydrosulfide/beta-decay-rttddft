@@ -51,3 +51,61 @@ slots = 6
 speed = 1.0
 mem_per_slot_mb = 2500
 autostart = true           # no root / no linger: workers are started detached by the coordinator
+
+# AWS EC2 c7i-flex.large x4 (Free-plan credits, On-Demand): Intel Xeon Platinum 8488C, 1 core x 2 threads
+# (2 vCPU), 3.8 GiB + 4 GB swap, Ubuntu 24.04, login user ubuntu.  numerics_key ee07a0e899aa on all four
+# (identical twin-check diffs), code 1fa5e91.  Measured 2026-12-05 on aws-c7f-1 (s/step, HTO aug-cc-pVTZ /
+# C2H5T cc-pVTZ): 2 procs x 1 thread 17.8 / 77.8; 1 x 1 10.5 / 48.3; 1 x 2 12.8 / 48.8.  The second
+# hyperthread does not speed up one trajectory (1 x 2 is no faster than 1 x 1), so for low per-trajectory
+# latency each instance runs ONE slot with ONE thread (speed 0.56 vs compute-pve = 1.0; 2 x 1 would give
+# 1.21x more total throughput at speed 0.34).  Flex instances guarantee only a 40% CPU baseline: watch
+# s/step over the first day.  Credits are a fixed dollar pool (~$0.092/h per instance incl. IPv4 + disk;
+# the account is suspended when they run out), so drain these sites well before the credit is used up.
+
+[site.aws-c7f-1]
+transport = "claude"
+host = "aws-c7f-1"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+threads = 1
+speed = 0.56
+mem_per_slot_mb = 3000
+autostart = true
+
+[site.aws-c7f-2]
+transport = "claude"
+host = "aws-c7f-2"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+threads = 1
+speed = 0.56
+mem_per_slot_mb = 3000
+autostart = true
+
+[site.aws-c7f-3]
+transport = "claude"
+host = "aws-c7f-3"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+threads = 1
+speed = 0.56
+mem_per_slot_mb = 3000
+autostart = true
+
+[site.aws-c7f-4]
+transport = "claude"
+host = "aws-c7f-4"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+threads = 1
+speed = 0.56
+mem_per_slot_mb = 3000
+autostart = true

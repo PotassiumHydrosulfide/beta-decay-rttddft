@@ -29,8 +29,9 @@ log() { echo "[bootstrap] $*"; }
 # (1) platform
 ARCH=$(uname -m)
 case $ARCH in x86_64|aarch64) ;; *) echo "unsupported arch $ARCH" >&2; exit 3 ;; esac
-. /etc/os-release 2>/dev/null || true
-log "host $(hostname) arch $ARCH os ${PRETTY_NAME:-unknown} cpus $(nproc)"
+# read os-release in a subshell: it defines NAME, which would clobber --name
+OS_PRETTY=$( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}" )
+log "host $(hostname) arch $ARCH os $OS_PRETTY cpus $(nproc)"
 
 # (2) build tools (only needed for sdist-only extras; core deps are binary wheels)
 if [ $APT = 1 ] && ! command -v cc >/dev/null 2>&1; then
