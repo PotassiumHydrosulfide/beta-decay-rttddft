@@ -8,10 +8,11 @@ Design (docs/phase1_cr_report.md section 5, adopted 2026-12-04):
 * recoil: one 3He recoil vector per sample from the beta spectrum and the e-nu angular correlation
   (betadecay_rt.sampling.sample_recoil, isotropic), added to the decaying atom; COM motion removed;
 * electrons: parent KS determinant expanded in daughter (singlet RKS) determinants
-  (betadecay_rt.channels, up to double excitations, weight >= 0.005); continuum-like channels
-  (a daughter virtual with orbital energy > 0 Eh) are excluded from the dynamics and their weight
-  is recorded; stratified selection: per sample the ground channel (weight W0) and ONE excited
-  channel drawn in proportion to its weight (weight Wx = 1 - W0);
+  (betadecay_rt.channels, up to double excitations; no weight cutoff: the excited channel is drawn
+  exactly with betadecay_rt.channels.sample_excited); continuum-like channels (a daughter virtual
+  with orbital energy > 0 Eh) are excluded from the dynamics and their weight is recorded;
+  stratified selection: per sample the ground channel (weight W0) and ONE excited channel
+  (weight Wx), both renormalised over the non-continuum weight;
 * channel states: frozen daughter orbitals; ground channel RKS (restricted=1), other channels
   broken-symmetry UKS (restricted=0);
 * numerics: production settings (dt 0.05, n_e 10, tol 1e-5, RI-JK, grid response, 5 mEh drift).
@@ -36,7 +37,7 @@ def task(args):
     sysname, k, xc, trial, seed = args
     from pyscf import lib
     lib.num_threads(1)
-    from betadecay_rt.channels import channel_state, channel_virtuals, decay_channels, is_ground, stratified_pick
+    from betadecay_rt.channels import Channel, channel_state, channel_virtuals, decay_channels, is_ground, sample_excited
     from betadecay_rt.pair import build_pair
     d = np.load(os.path.join(ROOT, "data", "phase2", f"parent_{sysname}.npz"))
     atoms = [(str(s), tuple(x)) for s, x in zip(d["symbols"], d["X"][k])]
@@ -47,7 +48,12 @@ def task(args):
     nocc = int((mfd.mo_occ > 0).sum())
     cont = lambda c: any(mfd.mo_energy[a] > 0 for a in channel_virtuals(c, nocc))
     rng = np.random.default_rng([seed, k])
-    picks, excl = stratified_pick(chs, rng, exclude=cont)
+    cont_orbs = [a for a in range(nocc, len(mfd.mo_energy)) if mfd.mo_energy[a] > 0]
+    exc, strata = sample_excited(info["strings"], info["string_w"], nocc, rng, cont_orbs=cont_orbs)
+    keep = 1.0 - strata["Wcont"]
+    ground = Channel(tuple(range(nocc)), tuple(range(nocc)), strata["W0"], "0|0")
+    picks = [(ground, strata["W0"] / keep), (exc, strata["Wx"] / keep)]
+    excl = strata["Wcont"]
     plan = [(c, w, "frozen", "strat") for c, w in picks]
     if trial:
         top = next((c for c in chs if not is_ground(c) and not cont(c)), None)

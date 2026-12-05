@@ -103,6 +103,7 @@ def channels(C_d, C_p_occ, S_dp, max_exc=2, wmin=5e-3, info=None):
         for L in range(max_exc + 1):
             info[f"cov_exc{L}"] = float(w[lev <= L].sum()) ** 2
         info["n_strings"] = int(len(S))
+        info["strings"], info["string_w"], info["nocc"] = S, w, nocc
     keep = np.nonzero(w >= wmin / 2)[0]
     keep = keep[np.argsort(-w[keep])]
     out = []
@@ -191,3 +192,39 @@ def decay_channels(pair, xc, df=False, max_exc=2, wmin=5e-3, grid_level=3, max_m
     if info is not None:
         info["E_parent"], info["E_daughter"] = float(mfp.e_tot), float(mfd.e_tot)
     return chs, tot, mfd.mo_coeff, mfd
+
+
+def sample_excited(S, w, nocc, rng, cont_orbs=(), max_tries=100000):
+    """Draw one excited channel exactly from the full (truncated-expansion) distribution.
+
+    The ordered pair (I, J) of alpha/beta strings has probability w_I w_J / (sum w)^2, which equals
+    the channel weight (2 w_I w_J for I != J counts both orders), so I and J are drawn independently
+    from the string weights ``w`` (rows of ``S``) with rejection of the ground pair and of strings
+    occupying a continuum-like orbital (``cont_orbs``).  No weight cutoff is involved.
+
+    Returns (Channel(I, J, weight=channel weight, label), strata) with strata = dict(W0, Wx, Wcont)
+    as fractions of the enumerated weight: W0 ground, Wcont any continuum-like orbital, Wx the rest.
+    """
+    w = np.asarray(w, float)
+    T = w.sum()
+    occ = set(range(nocc))
+    contset = set(int(a) for a in cont_orbs)
+    is_c = np.array([bool(contset & (set(int(x) for x in row) - occ)) for row in S])
+    g = np.nonzero([set(int(x) for x in row) == occ for row in S])[0]
+    wg = float(w[g[0]]) if len(g) else 0.0
+    c = float(w[is_c].sum())
+    W0 = (wg / T) ** 2
+    Wcont = 1.0 - ((T - c) / T) ** 2
+    Wx = 1.0 - W0 - Wcont
+    p = np.where(is_c, 0.0, w)
+    p = p / p.sum()
+    for _ in range(max_tries):
+        a, b = rng.choice(len(w), 2, p=p)
+        if len(g) and a == g[0] and b == g[0]:
+            continue
+        if (w[b], -b) > (w[a], -a):          # canonical order (higher-weight string first), as in channels()
+            a, b = b, a
+        I, J = tuple(int(v) for v in S[a]), tuple(int(v) for v in S[b])
+        wt = float(w[a] * w[b] * (1.0 if a == b else 2.0)) / T ** 2
+        return Channel(I, J, wt, f"{_label(I, nocc)}|{_label(J, nocc)}"), dict(W0=W0, Wx=Wx, Wcont=Wcont)
+    raise RuntimeError("no excited channel drawn")
