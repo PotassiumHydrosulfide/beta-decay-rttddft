@@ -49,6 +49,16 @@ def density_ao(ham, st: ElectronState):
     return Ps[0] if st.restricted else np.array(Ps)
 
 
+def orbitals_ao(ham, st: ElectronState):
+    """Per-spin (AO coefficients X C', occupations), P_s = C diag(n) C^dagger."""
+    return [(ham.X @ c, o) for c, o in zip(st.C, st.occ)]
+
+
+def fock_of(ham, st: ElectronState):
+    """(F_ao, E) for the state; passes the orbitals so the Hamiltonian can use the orbital K path."""
+    return ham.fock_energy(density_ao(ham, st), orbs=orbitals_ao(ham, st))
+
+
 def _expm_h(Fp, dt):
     e, V = np.linalg.eigh(Fp)
     return (V * np.exp(-1j * dt * e)) @ V.conj().T
@@ -64,7 +74,7 @@ def refresh(ham, st: ElectronState, keep_history: bool = False):
     keep_history=True keeps F'(t-dt), F'(t-2dt) for the extrapolation/interpolation of the next
     step (used inside Ehrenfest runs, where the geometry changes by O(v dT) between segments).
     """
-    F, E = ham.fock_energy(density_ao(ham, st))
+    F, E = fock_of(ham, st)
     st.F_now, st.E = ham.to_orth(F), E
     if not keep_history:
         st.F_prev = None
@@ -82,7 +92,7 @@ def magnus2_step(ham, st: ElectronState, dt: float, tol: float = 1e-7, maxiter: 
         U = [_expm_h(f, dt) for f in _blocks(Fmid, st.restricted)]
         Cnew = [u @ c for u, c in zip(U, st.C)]
         trial = ElectronState(Cnew, st.occ, st.restricted)
-        F_ao, E = ham.fock_energy(density_ao(ham, trial))
+        F_ao, E = fock_of(ham, trial)
         nfock += 1
         Fp_new = ham.to_orth(F_ao)
         Fmid_new = 0.5 * (st.F_now + Fp_new)
@@ -144,7 +154,7 @@ def cfm4_step(ham, st: ElectronState, dt: float, tol: float = 1e-7, maxiter: int
         Ub = [_expm_h(f, dt) for f in _blocks(_A1 * F1 + _A2 * F2, st.restricted)]
         Cnew = [ub @ (ua @ c) for ua, ub, c in zip(Ua, Ub, st.C)]
         trial = ElectronState(Cnew, st.occ, st.restricted)
-        F_ao, E = ham.fock_energy(density_ao(ham, trial))
+        F_ao, E = fock_of(ham, trial)
         nfock += 1
         Fp_new = ham.to_orth(F_ao)
         err = np.abs(Fp_new - Fp).max()
