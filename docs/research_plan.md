@@ -222,6 +222,8 @@ M_A R̈_A = −∂E/∂R_A (Hellmann–Feynman + Pulay + B 관련 항)
 
 **개정 5 비용(2026-12-05, 실측 단가)**: Phase 2 층화 설계를 GCP 슬롯·시간으로 다시 계산했다. 설계 A(두 채널 50 fs)는 29,920 h, 설계 B(들뜬 채널 20 fs)는 15,117 h다. 위 핵심 설계를 같은 단가로 계산하면 17,810 h다. 설계 B의 일수는 GCP 12슬롯만 쓰면 58일, AWS 4대를 더하면 42일, 로컬 6코어까지 더하면 26일이다(효율 90 %). 상세는 `data/phase2/phase2pre_phase2_cost_revised.csv`에 있다. 비용의 가장 큰 변수는 UKS Fock 빌드 비용(RKS의 4.7배)이다.
 
+**Fock 비용 최적화 이후(2026-12-05, `docs/phase2_fock_cost.md`)**: 궤도 경로 K를 기본값으로 바꾸고 UKS `to_orth`의 einsum 문제를 수정했다. 궤적은 이전 코드와 1e-12 bohr 이내로 같다. 스텝 비용은 RKS 1.44배, UKS 3.7배 줄었고, UKS/RKS 비는 1.85다. Phase 2 비용은 설계 A 9,988 h, 설계 B 6,072 h(+ 50 fs 검증 895 h)다. GCP와 AWS 4대를 쓰면 A는 28일, B는 17일 걸린다.
+
 ### 6.3 일정 (목표)
 
 | 기간 | 로컬 | GCP | OCI |
@@ -255,7 +257,7 @@ GCP 체험 크레딧이 2월 중순 전에 만료되면 Phase 4 CuT를 로컬이
 ## 8. 바로 할 일
 
 1. 사용자 결정: 설계 A 대 B(들뜬 채널 전파 시간), 기하 수, CAM 부분집합 크기, 사이트(GCP·AWS·로컬, OCI 가입 시점).
-2. UKS Fock 비용 줄이기 시험: K[Re P]와 K[Im P]를 한 번의 RI 호출로 합친다. 성공하면 설계 A 비용이 크게 줄어든다.
+2. ✓ UKS Fock 비용 줄이기(12-05): 궤도 경로 K와 `to_orth` 수정을 적용했다(`docs/phase2_fock_cost.md`). 다음 비용 지렛대는 XC 격자 적분이다.
 3. `make_p2_campaign.py`로 HTO 생산 캠페인을 만든다(정확 표집, 반동). 첫 회수 때 들뜬 채널 20 fs 검증과 계 크기별 사이트 speed 보정을 한다.
 4. Hirshfeld 전하를 관측량에 추가한다.
 5. 몇 주 동안 이어지는 캠페인의 coordinator 동기화 위치(이 샌드박스 대 원격 상시 노드)를 정한다.

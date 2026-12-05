@@ -1,0 +1,9 @@
+site,traj,code,s_per_step
+aws,HTO_trial_0001_c1 (UKS),"v1 orbital K, einsum to_orth",42.4
+aws,HTO_trial_0001_c1 (UKS),"v2 density K, GEMM to_orth",17.26
+aws,HTO_trial_0001_c1 (UKS),"v2 orbital K, GEMM to_orth",13.19
+aws,HTO_trial_0001_c0 (RKS),v1 orbital K,6.57
+gcp,HTO_trial_0001_c0 (RKS),v1 density K,10.55
+gcp,HTO_trial_0001_c0 (RKS),v1 orbital K,7.38
+gcp,HTO_trial_0001_c1 (UKS),"v1 density K, einsum to_orth",55.25
+gcp,HTO_trial_0001_c1 (UKS),"v1 orbital K, einsum to_orth",48.34
