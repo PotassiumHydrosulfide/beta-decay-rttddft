@@ -188,14 +188,22 @@ _OBS_SCALARS = ("t", "E_el", "E_kin", "E_tot", "nfock", "step")
 
 
 def _observe(run):
-    from .analysis import dipole, lowdin_charges, mulliken_charges
+    from .analysis import dipole, free_atom_dms, hirshfeld, lowdin_charges, mulliken_charges
     from .propagate import density_ao
     h = run.ham
     P = density_ao(h, run.st)
-    return dict(t=run.t, E_el=run.st.E, E_kin=run.kinetic(), E_tot=run.total_energy(),
-                nfock=run.nfock, R=run.R.copy(), v=run.v.copy(),
-                q_mulliken=mulliken_charges(h.mol, P, h.S), q_lowdin=lowdin_charges(h.mol, P, h.S, h.Xinv),
-                dipole=dipole(h.mol, P))
+    o = dict(t=run.t, E_el=run.st.E, E_kin=run.kinetic(), E_tot=run.total_energy(),
+             nfock=run.nfock, R=run.R.copy(), v=run.v.copy(),
+             q_mulliken=mulliken_charges(h.mol, P, h.S), q_lowdin=lowdin_charges(h.mol, P, h.S, h.Xinv),
+             dipole=dipole(h.mol, P))
+    if getattr(h, "is_dft", False):
+        # Hirshfeld charges / spin populations on the Hamiltonian's current Becke grid (free-atom
+        # promolecule fixed per trajectory; phase 2 default charge analysis, research_plan 8.4)
+        if getattr(h, "_hirsh_dms", None) is None:
+            h._hirsh_dms = free_atom_dms(h.mol)
+        q, s, ne = hirshfeld(h.mol, h.mf.grids, P, h._hirsh_dms, max_memory=min(2000, h.mf.max_memory))
+        o.update(q_hirshfeld=q, s_hirshfeld=s, n_grid=ne)
+    return o
 
 
 def _obs_append(path, rows):
