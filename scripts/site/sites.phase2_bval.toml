@@ -1,0 +1,108 @@
+# Phase 2 production (B+50fs), coordinator home <workspace>/coord_p2, started 2026-12-06.
+# cost_h = reference hours = GCP slot s/step (orbital-K code) x 0.55, so gcp-n4a speed 0.55 reproduces GCP timings.
+[coordinator]
+campaign = "phase2_bval"
+purge_ckpt = true
+
+[defaults]
+threads = 1
+buffer_h = 96
+dead_after_h = 8
+
+[site.local]
+# Claude Science sandbox, 6 of 8 cores (user rule), worker segments <= 55 min run from a background cell
+# in the rtqc env; mem cap 1000 MB keeps it to HTO rows (<= 5.3 ref-h), so a session loss costs little.
+transport = "local"
+root = "<workspace>/bdrt-sites/local"
+code = "<workspace>/repos/beta-decay-rttddft"
+python = "/usr/bin/python3"
+slots = 6
+speed = 0.9
+mem_per_slot_mb = 1000
+max_wall_s = 3300
+buffer_h = 12
+autostart = false
+
+[site.gcp-n4a]
+# GCP n4a-custom-12 Spot (aarch64 Neoverse-N3); numerics_key 439e6df0582a, code af072f0
+transport = "claude"
+host = "gcp-n4a"
+root = "/home/claude/bdrt-site"
+code = "/home/claude/bdrt-site-code"
+xfer = "/home/claude/.claude-science-scratch/bdrt-xfer"
+slots = 12
+speed = 0.55
+mem_per_slot_mb = 1900
+autostart = true
+
+[site.oci-e5]
+# OCI E5.Flex 10 OCPU/20 vCPU; numerics_key 793aef3c81e0
+transport = "claude"
+host = "oci-e5"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 20
+speed = 0.42
+mem_per_slot_mb = 1900
+autostart = true
+
+[site.compute-pve]
+# personal Proxmox LXC 6 P-cores; numerics_key ebe8b3749f7f; speed from old-code test, recalibrate at first harvest
+transport = "claude"
+host = "compute-pve"
+root = "/home/claude/bdrt-site"
+code = "/home/claude/bdrt-site-code"
+xfer = "/home/claude/.claude-science-scratch/bdrt-xfer"
+slots = 6
+speed = 1.0
+mem_per_slot_mb = 2500
+autostart = true
+
+[site.aws-c7f-1]
+# c7i-flex.large 1x1; numerics_key 01834096168b; speed 0.66 = new-code GCP ratio (HTO UKS 13.2 vs 15.5 s/step)
+transport = "claude"
+host = "aws-c7f-1"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+speed = 0.66
+mem_per_slot_mb = 3000
+autostart = true
+
+[site.aws-c7f-2]
+# c7i-flex.large 1x1; numerics_key 01834096168b; speed 0.66 = new-code GCP ratio (HTO UKS 13.2 vs 15.5 s/step)
+transport = "claude"
+host = "aws-c7f-2"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+speed = 0.66
+mem_per_slot_mb = 3000
+autostart = true
+
+[site.aws-c7f-3]
+# c7i-flex.large 1x1; numerics_key 01834096168b; speed 0.66 = new-code GCP ratio (HTO UKS 13.2 vs 15.5 s/step)
+transport = "claude"
+host = "aws-c7f-3"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+speed = 0.66
+mem_per_slot_mb = 3000
+autostart = true
+
+[site.aws-c7f-4]
+# c7i-flex.large 1x1; numerics_key 01834096168b; speed 0.66 = new-code GCP ratio (HTO UKS 13.2 vs 15.5 s/step)
+transport = "claude"
+host = "aws-c7f-4"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 1
+speed = 0.66
+mem_per_slot_mb = 3000
+autostart = true
