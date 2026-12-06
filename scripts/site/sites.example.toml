@@ -109,3 +109,24 @@ threads = 1
 speed = 0.56
 mem_per_slot_mb = 3000
 autostart = true
+
+# OCI Free-Trial VM.Standard.E5.Flex resized to 10 OCPU: AMD EPYC 9J14 (Zen 4), 10 cores x 2 threads = 20 vCPU,
+# 40 GB, Ubuntu 24.04 x86_64, login user ubuntu, On-Demand.  numerics_key e5c805e870f3, code e622ca4,
+# bootstrap 28 tests passed + twin ok (2026-12-06).  throughput.py (new orbital-K code, 4 min, HTO / C2H5T s/step):
+# 10 x 1 6.40 / 27.6; 20 x 1 11.6 / 47.4.  The SMT sibling raises total throughput 1.13x, so slots = 20 x 1 thread.
+# speed 0.42 = 0.76 GCP slots (same-code ratio of s/step: GCP slot 8.3 / 37.7 new code) x gcp-n4a speed 0.55;
+# the pve reference (6.07 / 26.5) was measured with the old code and is not comparable.  RSS 0.4-0.7 GB per
+# process, 1900 MB per slot leaves 2 GB for the OS.  OCI trial credit is valid 30 days from sign-up:
+# drain this site before the credit or the trial ends.
+
+[site.oci-e5]
+transport = "claude"
+host = "oci-e5"
+root = "/home/ubuntu/bdrt-site"
+code = "/home/ubuntu/bdrt-site-code"
+xfer = "/home/ubuntu/.claude-science-scratch/bdrt-xfer"
+slots = 20
+threads = 1
+speed = 0.42
+mem_per_slot_mb = 1900
+autostart = true
